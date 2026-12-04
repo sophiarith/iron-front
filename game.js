@@ -1161,6 +1161,47 @@ function missionCtx() {
     stolen: () => w.teams[0].stats.stolen || 0,
     destroyedStart: type => (st.start[type] || []).every(id => { const e = w.byId.get(id); return !e || e.dead; }),
     keepRich: amt => { w.teams[1].credits = Math.max(w.teams[1].credits, amt); },
+    harvested: () => w.teams[0].stats.harvested || 0,
+    hunted: () => w.teams[0].stats.hunted || 0,
+    spawnAnimals: () => w.spawnAnimals(),
+    // point [dx, dy] tiles from a side's HQ (mirrored for the enemy) -> world pixels on passable ground
+    at: (side, dx, dy) => {
+      const b = w.map.bases[side], sg = side === 0 ? 1 : -1, tx = Math.round(b.x + 1.5 + sg * dx), ty = Math.round(b.y + 1.5 + sg * dy);
+      const p = w.nearestPassable(tx, ty, 12, tx, ty);
+      return p >= 0 ? { x: (p % MAP_W + 0.5) * TILE, y: (((p / MAP_W) | 0) + 0.5) * TILE } : { x: tx * TILE, y: ty * TILE };
+    },
+    // escort: spawn a convoy beside the player's base and send it to a destination
+    convoy: (type, n, dest) => {
+      const b = w.map.bases[0], ids = [];
+      for (let i = 0; i < n; i++) { const p = w.nearestPassable(b.x + 5 + i * 2, b.y + 5, 8, b.x + 5, b.y + 5); if (p >= 0) ids.push(w.addUnit(type, 0, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE).id); }
+      st.start.convoy = ids; st.dest = dest; st.arrived = {};
+      w.cmd(0, { t: 'move', ids, x: dest.x, y: dest.y });
+      for (const id of ids) { const u = w.byId.get(id); if (u) u.hs = 'manual'; }
+    },
+    arrived: () => {
+      for (const id of st.start.convoy || []) { const u = w.byId.get(id); if (u && !u.dead && st.dest && Math.hypot(u.x - st.dest.x, u.y - st.dest.y) < 3.5 * TILE) st.arrived[id] = 1; }
+      return Object.keys(st.arrived || {}).length;
+    },
+    convoyLost: () => (st.start.convoy || []).filter(id => { const u = w.byId.get(id); return (!u || u.dead) && !(st.arrived || {})[id]; }).length,
+    ping: p => { if (p) marker(p.x, p.y, '#ffd34a'); },
+    ambush: (list, p) => {
+      let k = 0;
+      for (const [type, n] of list) for (let i = 0; i < n; i++, k++) {
+        const tx = Math.floor(p.x / TILE) + (k % 3) - 1, ty = Math.floor(p.y / TILE) + ((k / 3) | 0) - 1, q = w.nearestPassable(tx, ty, 6, tx, ty);
+        if (q >= 0) w.addUnit(type, 1, (q % MAP_W + 0.5) * TILE, (((q / MAP_W) | 0) + 0.5) * TILE);
+      }
+    },
+    // a single tough named enemy unit to hunt down
+    hero: (type, dx, dy, hpMul) => {
+      const p = missionCtx().at(1, dx, dy), u = w.addUnit(type, 1, p.x, p.y);
+      u.maxHp *= hpMul; u.hp = u.maxHp; u.rank = 3; u.xp = 9;
+      st.start.hero = [u.id];
+    },
+    enemyNuke: () => {
+      const hq = w.ents.find(e => !e.dead && e.team === 0 && e.type === 'hq') || w.ents.find(e => !e.dead && e.team === 0 && e.kind === 'b');
+      if (!hq) return;
+      w.teams[1].silo = 1; w.cmd(1, { t: 'nuke', x: hq.x, y: hq.y });
+    },
     reinforce: (list, msg) => {
       const b = w.map.bases[0];
       for (const [type, n] of list) for (let i = 0; i < n; i++) {

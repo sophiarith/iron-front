@@ -886,6 +886,7 @@ class World {
     }
     if (e.team === ANIMAL) {
       const T = this.teams[byTeam];
+      if (T) T.stats.hunted = (T.stats.hunted || 0) + 1;
       if (T && UNITS[e.type].bounty) { T.credits += UNITS[e.type].bounty; this.note(byTeam, UNITS[e.type].name + ' killed: +$' + UNITS[e.type].bounty, null); }
       this.fxOut.push({ k: 'die', x: e.x | 0, y: e.y | 0, s: 0.5, a: e.type });
       return;
@@ -1522,7 +1523,7 @@ class AI {
     // repair damaged buildings when there is spare money
     if (this.D.repair && T.credits > 600) for (const b of mine) if (b.kind === 'b' && !b.rep && b.hp < b.maxHp * 0.6 && w.time - b.lastHit > 3) w.cmd(me, { t: 'repair', id: b.id });
     // missile silo: hit the densest group of enemy buildings
-    if (T.silo >= 1) {
+    if (T.silo >= 1 && !this.o.noNuke) {
       const bs = enemy.filter(e => e.kind === 'b');
       let best = null, bn = -1;
       for (const a of bs) {
