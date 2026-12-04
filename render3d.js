@@ -39,6 +39,54 @@ let TH = THEMES.temperate, QUAL = LOW ? 'high' : 'high';
 const PAL = {};
 for (const k of ['grassA', 'grassB', 'dry', 'sandA', 'sandB', 'rockA', 'rockB', 'bed', 'dirt']) PAL[k] = { value: new THREE.Vector3() };
 const timeU = { value: 0 }, MARGIN = 16;
+// Ground layers per theme: G = main ground, S = sand/gravel, R = rock, D = dirt (ore fields, river bed)
+const LAYERS = {
+  temperate: { G: 'aerial_grass_rock', S: 'coast_sand_01', R: 'aerial_rocks_02', D: 'dirt_aerial_02' },
+  tropical: { G: 'aerial_grass_rock', S: 'coast_sand_01', R: 'aerial_rocks_02', D: 'dirt_aerial_02' },
+  desert: { G: 'aerial_sand', S: 'coast_sand_01', R: 'aerial_rocks_02', D: 'dirt_aerial_02' },
+  snow: { G: 'snow_field_aerial', S: 'dirt_aerial_02', R: 'aerial_rocks_02', D: 'dirt_aerial_02' },
+  autumn: { G: 'forest_leaves_02', S: 'coast_sand_01', R: 'aerial_rocks_02', D: 'dirt_aerial_02' },
+};
+const TEXU = {}; // sampler uniforms + tints
+for (const L of 'GSRD') { TEXU['t' + L] = { value: null }; TEXU['n' + L] = { value: null }; TEXU['k' + L] = { value: new THREE.Vector3(1, 1, 1) }; }
+TEXU.uTexOn = { value: 0 };
+const texCache = {};
+function loadTex(name, kind) {
+  const key = name + kind;
+  if (texCache[key]) return texCache[key];
+  const t = new THREE.TextureLoader().load('tex/' + name + '_' + kind + '.jpg', tt => { if (kind === 'diff') tt.userData.avg = avgColor(tt.image); refreshTints(); });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+  if (kind === 'diff') t.colorSpace = THREE.SRGBColorSpace;
+  texCache[key] = t;
+  return t;
+}
+function avgColor(img) {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 16;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 16);
+    const d = g.getImageData(0, 0, 16, 16).data; let r = 0, gg = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += (d[i] / 255) ** 2.2; gg += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; }
+    const n = d.length / 4; return [r / n, gg / n, b / n];
+  } catch (e) { return [0.2, 0.2, 0.2]; }
+}
+// tint each photo so its average colour matches the theme palette (keeps the map's look, adds real detail)
+function refreshTints() {
+  const want = { G: [TH.grassA, TH.grassB], S: [TH.sandA, TH.sandB], R: [TH.rockA, TH.rockB], D: [TH.dirt, TH.dirt] };
+  let all = true;
+  for (const L of 'GSRD') {
+    const t = TEXU['t' + L].value, avg = t && t.userData.avg;
+    if (!avg) { all = false; continue; }
+    const p = want[L][0].map((v, i) => ((v + want[L][1][i]) / 2) ** 2.2);
+    TEXU['k' + L].value.set(Math.min(4, p[0] / Math.max(0.01, avg[0])), Math.min(4, p[1] / Math.max(0.01, avg[1])), Math.min(4, p[2] / Math.max(0.01, avg[2])));
+  }
+  TEXU.uTexOn.value = all ? 1 : 0;
+}
+function useLayers(theme) {
+  const L = LAYERS[theme] || LAYERS.temperate;
+  for (const k of 'GSRD') { TEXU['t' + k].value = loadTex(L[k], 'diff'); TEXU['n' + k].value = loadTex(L[k], 'nor'); }
+  refreshTints();
+}
 function baseY(e) {
   const d = e.kind === 'u' && UNITS[e.type];
   if (d && d.move === 'air') return Math.max(0, heightAt(e.x, e.y)) + ALT[e.type];
@@ -532,6 +580,12 @@ function buildHeights(map) {
     HGT[j * HN + i] = h;
   }
 }
+const TERRAIN_TEX = `
+  vec2 tp1 = wp / 150.0, tp2 = mat2(0.8, -0.6, 0.6, 0.8) * wp / 410.0 + 0.37;
+  float tb = smoothstep(0.3, 0.7, vnoise(wp * 0.004));
+  #define TS(t) mix(texture2D(t, tp1), texture2D(t, tp2), tb * 0.55)
+  vec3 xG = TS(tG).rgb * kG, xS = TS(tS).rgb * kS, xR = texture2D(tR, wp / 120.0).rgb * kR, xD = TS(tD).rgb * kD;
+`;
 const TERRAIN_FRAG = `
   vec2 wp = vW.xz;
   vec2 uv = wp / vec2(${WW}.0, ${WH}.0);
@@ -556,20 +610,44 @@ const TERRAIN_FRAG = `
   c = mix(c, vec3(0.86, 0.88, 0.85), foam * 0.45);
   float cl = smoothstep(0.52, 0.8, vnoise(wp * 0.0017 + uTime * vec2(0.016, 0.007)) * 0.7 + vnoise(wp * 0.005 + uTime * vec2(0.02, 0.012)) * 0.3);
   c *= 1.0 - cl * 0.24;
-  diffuseColor.rgb = pow(c, vec3(2.2));`;
+  diffuseColor.rgb = pow(c, vec3(2.2));
+  if (uTexOn > 0.5) {
+    ${TERRAIN_TEX}
+    float wS = smoothstep(0.3, 0.65, m.b), wD = smoothstep(0.02, 0.35, m.a) * 0.85, wB = smoothstep(-1.4, -3.5, vW.y);
+    float wR = clamp(smoothstep(0.35, 0.7, m.g) * smoothstep(1.0, 4.0, vW.y) + smoothstep(0.15, 0.45, slope) * step(1.5, vW.y), 0.0, 1.0);
+    vec3 t = xG * (0.85 + 0.3 * n1);
+    t = mix(t, xS, wS); t = mix(t, xD, wD); t = mix(t, xS * 0.55 + xD * 0.2, wB); t = mix(t, xR, wR);
+    t = mix(t, pow(vec3(0.86, 0.88, 0.85), vec3(2.2)), foam * 0.45);
+    t *= 1.0 - cl * 0.24;
+    diffuseColor.rgb = t;
+    ifRough = mix(0.95, 0.88, wR); ifRough = mix(ifRough, 0.45, wB);
+#ifndef IF_LOW
+    vec3 q1 = texture2D(nG, tp1).xyz * 2.0 - 1.0;
+    q1 = mix(q1, texture2D(nS, tp1).xyz * 2.0 - 1.0, wS); q1 = mix(q1, texture2D(nD, tp1).xyz * 2.0 - 1.0, max(wD, wB));
+    q1 = mix(q1, texture2D(nR, wp / 120.0).xyz * 2.0 - 1.0, wR);
+    ifN = normalize(vec3(q1.xy * 1.15, q1.z));
+#endif
+  }`;
 function terrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0 });
   m.onBeforeCompile = sh => {
     sh.uniforms.uFog = fogU; sh.uniforms.uFogOn = fogOn; sh.uniforms.uMask = maskU; sh.uniforms.uTime = timeU;
     sh.uniforms.uGrassA = PAL.grassA; sh.uniforms.uGrassB = PAL.grassB; sh.uniforms.uDry = PAL.dry; sh.uniforms.uSandA = PAL.sandA; sh.uniforms.uSandB = PAL.sandB;
     sh.uniforms.uRockA = PAL.rockA; sh.uniforms.uRockB = PAL.rockB; sh.uniforms.uBed = PAL.bed; sh.uniforms.uDirt = PAL.dirt;
+    Object.assign(sh.uniforms, TEXU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vTN; varying vec2 vFogUv;')
       .replace('#include <project_vertex>', `#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz; vTN = normal; vFogUv = vW.xz / vec2(${WW}.0, ${WH}.0);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uFog; uniform sampler2D uMask; uniform float uFogOn; uniform float uTime; varying vec3 vW; varying vec3 vTN; varying vec2 vFogUv;\n' +
-        'uniform vec3 uGrassA, uGrassB, uDry, uSandA, uSandB, uRockA, uRockB, uBed, uDirt;\n' + NOISE)
-      .replace('#include <map_fragment>', TERRAIN_FRAG)
+        'uniform vec3 uGrassA, uGrassB, uDry, uSandA, uSandB, uRockA, uRockB, uBed, uDirt;\n' +
+        'uniform sampler2D tG, tS, tR, tD, nG, nS, nR, nD; uniform vec3 kG, kS, kR, kD; uniform float uTexOn;\n' + NOISE)
+      .replace('#include <map_fragment>', 'vec3 ifN = vec3(0.0, 0.0, 1.0); float ifRough = 0.94;\n' + TERRAIN_FRAG)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = ifRough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 Nw = normalize(vTN); vec3 Tw = normalize(vec3(1.0, 0.0, 0.0) - Nw * Nw.x); vec3 Bw = normalize(vec3(0.0, 0.0, 1.0) - Nw * Nw.z);
+          vec3 nw = normalize(Tw * ifN.x + Bw * ifN.y + Nw * ifN.z); normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`)
       .replace('#include <dithering_fragment>', FOG_APPLY);
   };
+  m.defines = m.defines || {};
   return m;
 }
 function dataTex(data, w, h, wrap) {
@@ -592,28 +670,57 @@ function waterNormals() {
 }
 
 /* ------------------------------------------------------------ particles */
-const PVS = `attribute float size; attribute vec4 rgba; uniform float uScale; varying vec4 vC;
-void main(){ vC = rgba; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`;
-const PFS = `uniform float uGamma; varying vec4 vC; void main(){ vec2 p = gl_PointCoord * 2.0 - 1.0; float d = dot(p, p); if (d > 1.0) discard; float a = 1.0 - d; gl_FragColor = vec4(pow(vC.rgb, vec3(uGamma)) * (uGamma > 1.5 ? 1.6 : 1.0), vC.a * a * a); }`;
+const PVS = `attribute float size; attribute vec4 rgba; attribute float rot; uniform float uScale; varying vec4 vC; varying float vR;
+void main(){ vC = rgba; vR = rot; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`;
+const PFS = `uniform float uGamma; uniform sampler2D tex; varying vec4 vC; varying float vR;
+void main(){ vec2 p = gl_PointCoord - 0.5; float c = cos(vR), s = sin(vR); p = mat2(c, -s, s, c) * p + 0.5;
+  vec4 t = texture2D(tex, p); if (t.a < 0.01) discard;
+  gl_FragColor = vec4(pow(vC.rgb, vec3(uGamma)) * (uGamma > 1.5 ? 1.6 : 1.0) * t.rgb, vC.a * t.a); }`;
+function particleTex(kind) {
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), R = mulberry32(kind === 'smoke' ? 7 : 11);
+  if (kind === 'smoke') {
+    for (let i = 0; i < 26; i++) {
+      const a = R() * 6.283, d = R() * 26, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, r = 14 + R() * 22, v = Math.round(200 + R() * 55);
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(' + v + ',' + v + ',' + v + ',0.32)'); gr.addColorStop(1, 'rgba(' + v + ',' + v + ',' + v + ',0)');
+      g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    }
+  } else {
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,240,210,0.85)'); gr.addColorStop(0.6, 'rgba(255,200,140,0.3)'); gr.addColorStop(1, 'rgba(255,160,80,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    for (let i = 0; i < 10; i++) {
+      const a = R() * 6.283, x = 64 + Math.cos(a) * 18, y = 64 + Math.sin(a) * 18, r = 10 + R() * 18;
+      const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(255,230,180,0.35)'); q.addColorStop(1, 'rgba(255,200,120,0)');
+      g.fillStyle = q; g.fillRect(0, 0, N, N);
+    }
+  }
+  const im = g.getImageData(0, 0, N, N), d = im.data;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const r = Math.hypot(x - 63.5, y - 63.5) / 64, k = Math.max(0, 1 - r * r); d[(y * N + x) * 4 + 3] *= k; }
+  g.putImageData(im, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
 const pScale = { value: 1 }, pGamma = { value: 1 };
 class PSys {
   constructor(max, additive) {
     this.max = max; this.list = [];
-    this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 4); this.size = new Float32Array(max);
+    this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 4); this.size = new Float32Array(max); this.rot = new Float32Array(max);
     const g = new THREE.BufferGeometry();
     this.aP = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.aC = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
     this.aS = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('position', this.aP); g.setAttribute('rgba', this.aC); g.setAttribute('size', this.aS);
+    this.aR = new THREE.BufferAttribute(this.rot, 1).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.aP); g.setAttribute('rgba', this.aC); g.setAttribute('size', this.aS); g.setAttribute('rot', this.aR);
     g.setDrawRange(0, 0);
-    const m = new THREE.ShaderMaterial({ uniforms: { uScale: pScale, uGamma: pGamma }, vertexShader: PVS, fragmentShader: PFS, transparent: true, depthWrite: false,
+    const m = new THREE.ShaderMaterial({ uniforms: { uScale: pScale, uGamma: pGamma, tex: { value: particleTex(additive ? 'fire' : 'smoke') } }, vertexShader: PVS, fragmentShader: PFS, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2;
     this.geo = g;
   }
   add(x, y, z, vx, vy, vz, life, s, grow, c0, c1, a, drag = 1, grav = 0) {
     if (this.list.length >= this.max) return;
-    this.list.push({ x, y, z, vx, vy, vz, life, t: 0, s, grow, c0, c1, a, drag, g: grav, floor: grav > 0 ? heightAt(x, z) + 0.5 : -1e9 });
+    this.list.push({ x, y, z, vx, vy, vz, life, t: 0, s, grow, c0, c1, a, drag, g: grav, floor: grav > 0 ? heightAt(x, z) + 0.5 : -1e9, r: Math.random() * 6.283, rs: (Math.random() - 0.5) * 1.6 });
   }
   update(dt) {
     const L = this.list, P = this.pos, Cc = this.col, Sz = this.size;
@@ -628,13 +735,13 @@ class PSys {
       if (p.y < p.floor) { p.y = p.floor; p.vy *= -0.3; p.vx *= 0.5; p.vz *= 0.5; }
       p.s += p.grow * dt;
       const k = p.t / p.life, a = p.a * Math.min(1, k * 10) * (1 - k);
-      P[n * 3] = p.x; P[n * 3 + 1] = p.y; P[n * 3 + 2] = p.z; Sz[n] = p.s;
+      P[n * 3] = p.x; P[n * 3 + 1] = p.y; P[n * 3 + 2] = p.z; Sz[n] = p.s; p.r += p.rs * dt; this.rot[n] = p.r;
       Cc[n * 4] = p.c0[0] + (p.c1[0] - p.c0[0]) * k; Cc[n * 4 + 1] = p.c0[1] + (p.c1[1] - p.c0[1]) * k; Cc[n * 4 + 2] = p.c0[2] + (p.c1[2] - p.c0[2]) * k; Cc[n * 4 + 3] = a;
       L[n++] = p;
     }
     L.length = n;
     this.geo.setDrawRange(0, n);
-    this.aP.needsUpdate = this.aC.needsUpdate = this.aS.needsUpdate = true;
+    this.aP.needsUpdate = this.aC.needsUpdate = this.aS.needsUpdate = this.aR.needsUpdate = true;
   }
 }
 let FIRE, SMOKE;
@@ -654,6 +761,33 @@ function makePost() {
   const hf = gl2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
   const type = hf ? THREE.HalfFloatType : THREE.UnsignedByteType;
   const main = new THREE.WebGLRenderTarget(4, 4, { type, samples: gl2 ? 4 : 0 });
+  main.depthTexture = new THREE.DepthTexture(4, 4);
+  main.depthTexture.type = THREE.UnsignedIntType;
+  const aoA = new THREE.WebGLRenderTarget(4, 4), aoB = new THREE.WebGLRenderTarget(4, 4);
+  const K = [], KR = mulberry32(99);
+  for (let i = 0; i < 12; i++) {
+    const a = KR() * Math.PI * 2, z = 0.15 + KR() * 0.85, r = Math.sqrt(1 - z * z), sc = 0.25 + 0.75 * ((i + 1) / 12) ** 2;
+    K.push(new THREE.Vector3(Math.cos(a) * r * sc, Math.sin(a) * r * sc, z * sc));
+  }
+  const ssao = postMat(`uniform sampler2D tD; uniform mat4 uP; uniform mat4 uI; uniform vec3 uK[12]; uniform vec2 uT; uniform float uR; varying vec2 vUv;
+    vec3 vp(vec2 uv){ float d = texture2D(tD, uv).x; vec4 c = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vec4 v = uI * c; return v.xyz / v.w; }
+    float hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      float d0 = texture2D(tD, vUv).x;
+      if (d0 >= 0.9999) { gl_FragColor = vec4(1.0); return; }
+      vec3 P = vp(vUv), Px = vp(vUv + vec2(uT.x, 0.0)), Py = vp(vUv + vec2(0.0, uT.y));
+      vec3 N = normalize(cross(Px - P, Py - P)); if (dot(N, -P) < 0.0) N = -N;
+      float a = hh(gl_FragCoord.xy) * 6.2831; vec3 rr = vec3(cos(a), sin(a), 0.3);
+      vec3 T = normalize(rr - N * dot(rr, N)), B = cross(N, T);
+      float occ = 0.0;
+      for (int i = 0; i < 12; i++) {
+        vec3 S = P + (T * uK[i].x + B * uK[i].y + N * uK[i].z) * uR;
+        vec4 q = uP * vec4(S, 1.0); vec2 su = q.xy / q.w * 0.5 + 0.5;
+        float sz = vp(su).z;
+        occ += (sz >= S.z + 0.8 ? 1.0 : 0.0) * smoothstep(0.0, 1.0, uR / max(0.001, abs(P.z - sz)));
+      }
+      gl_FragColor = vec4(vec3(clamp(1.0 - occ / 12.0 * 1.25, 0.0, 1.0)), 1.0); }`,
+    { tD: { value: main.depthTexture }, uP: { value: new THREE.Matrix4() }, uI: { value: new THREE.Matrix4() }, uK: { value: K }, uT: { value: new THREE.Vector2() }, uR: { value: 16 } });
   const a = new THREE.WebGLRenderTarget(4, 4, { type }), b = new THREE.WebGLRenderTarget(4, 4, { type });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   quad.frustumCulled = false; qs.add(quad);
@@ -663,7 +797,7 @@ function makePost() {
       c += (texture2D(t, vUv + d * 1.385).rgb + texture2D(t, vUv - d * 1.385).rgb) * 0.316;
       c += (texture2D(t, vUv + d * 3.231).rgb + texture2D(t, vUv - d * 3.231).rgb) * 0.07;
       gl_FragColor = vec4(c, 1.0); }`, { t: { value: null }, d: { value: new THREE.Vector2() } });
-  const final = postMat(`uniform sampler2D tS; uniform sampler2D tB; uniform float uExp; varying vec2 vUv;
+  const final = postMat(`uniform sampler2D tS; uniform sampler2D tB; uniform sampler2D tA; uniform float uExp; varying vec2 vUv;
     vec3 ifRrtFit(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
     vec3 ifAces(vec3 c){
       const mat3 I = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
@@ -671,20 +805,23 @@ function makePost() {
       c *= uExp / 0.6; c = I * c; c = ifRrtFit(c); c = O * c; return clamp(c, 0.0, 1.0); }
     vec3 ifSrgb(vec3 c){ return mix(pow(c, vec3(0.41666)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
     void main(){
-      vec3 c = texture2D(tS, vUv).rgb + texture2D(tB, vUv).rgb * 0.9;
+      float ao = texture2D(tA, vUv).r;
+      vec3 c = texture2D(tS, vUv).rgb * mix(1.0, ao, 0.9) + texture2D(tB, vUv).rgb * 0.9;
       c = ifSrgb(ifAces(c));
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(vec3(l), c, 1.14);
       c = (c - 0.5) * 1.07 + 0.5;
       c *= vec3(1.02, 1.0, 0.97);
       vec2 v = vUv - 0.5; c *= 1.0 - dot(v, v) * 0.55;
-      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`, { tS: { value: null }, tB: { value: null }, uExp: { value: 1.05 } });
-  post = { main, a, b, quad, qs, qc, bright, blur, final };
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`, { tS: { value: null }, tB: { value: null }, tA: { value: null }, uExp: { value: 1.05 } });
+  post = { main, a, b, quad, qs, qc, bright, blur, final, ssao, aoA, aoB };
 }
 function sizePost() {
   if (!post) return;
   const w = Math.max(4, Math.round(VW * PR)), h = Math.max(4, Math.round(VH * PR));
   post.main.setSize(w, h); post.a.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); post.b.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2));
+  post.aoA.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); post.aoB.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1));
+  post.ssao.uniforms.uT.value.set(2 / w, 2 / h);
 }
 function pass(mat, target) { post.quad.material = mat; renderer.setRenderTarget(target); renderer.render(post.qs, post.qc); }
 function renderPost() {
@@ -696,7 +833,12 @@ function renderPost() {
     P.blur.uniforms.t.value = P.a.texture; P.blur.uniforms.d.value.set((i + 1) / bw, 0); pass(P.blur, P.b);
     P.blur.uniforms.t.value = P.b.texture; P.blur.uniforms.d.value.set(0, (i + 1) / bh); pass(P.blur, P.a);
   }
-  P.final.uniforms.tS.value = P.main.texture; P.final.uniforms.tB.value = P.a.texture;
+  // ambient occlusion (half resolution, blurred)
+  P.ssao.uniforms.uP.value.copy(camera.projectionMatrix); P.ssao.uniforms.uI.value.copy(camera.projectionMatrixInverse);
+  pass(P.ssao, P.aoA);
+  P.blur.uniforms.t.value = P.aoA.texture; P.blur.uniforms.d.value.set(1.2 / P.aoA.width, 0); pass(P.blur, P.aoB);
+  P.blur.uniforms.t.value = P.aoB.texture; P.blur.uniforms.d.value.set(0, 1.2 / P.aoA.height); pass(P.blur, P.aoA);
+  P.final.uniforms.tS.value = P.main.texture; P.final.uniforms.tB.value = P.a.texture; P.final.uniforms.tA.value = P.aoA.texture;
   pass(P.final, null);
 }
 function setQuality(q) {
@@ -704,7 +846,8 @@ function setQuality(q) {
   if (!renderer) return;
   if (QUAL === 'high' && !post) { try { makePost(); } catch (e) { post = null; } }
   pGamma.value = QUAL === 'high' && post ? 2.2 : 1;
-  const sm = QUAL === 'high' ? (LOW ? 1536 : 2048) : 1024;
+  if (terrainMesh) { const m = terrainMesh.material; if (QUAL === 'low') m.defines.IF_LOW = 1; else delete m.defines.IF_LOW; m.needsUpdate = true; }
+  const sm = QUAL === 'high' ? (LOW ? 2048 : 4096) : 1024;
   if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   resize(VW, VH);
 }
@@ -744,6 +887,7 @@ function applyTheme(th) {
   TH = th;
   for (const k in PAL) PAL[k].value.set(th[k][0], th[k][1], th[k][2]); // shader converts to linear
   makeEnv(th);
+  useLayers(Object.keys(THEMES).find(k => THEMES[k] === th) || 'temperate');
   sun.color.setHex(th.sun); sun.intensity = th.sunI;
   hemi.color.setHex(th.hemiS); hemi.groundColor.setHex(th.hemiG);
   scene.fog.color.setHex(th.haze);
@@ -814,6 +958,8 @@ function setWorld(w) {
   for (const m of markers) scene.remove(m.m);
   markers.length = 0;
   FIRE.list.length = 0; SMOKE.list.length = 0; decalMesh.count = 0; decalN = 0;
+  if (!trackMesh) makeTracks();
+  trackN = 0; trackMesh.count = 0; trackBorn.fill(-1e9);
   if (ghost) { scene.remove(ghost.g); ghost = null; }
   for (const o of [terrainMesh, waterMesh, oreMesh, outerMesh, grassMesh, ...decor]) if (o) { scene.remove(o); if (o !== oreMesh) o.geometry.dispose(); }
   decor = []; grassMesh = null; grassTiles = null;
@@ -829,6 +975,7 @@ function setWorld(w) {
   }
   geo.computeVertexNormals();
   terrainMesh = new THREE.Mesh(geo, terrainMesh ? terrainMesh.material : terrainMaterial());
+  if (QUAL === 'low') terrainMesh.material.defines.IF_LOW = 1;
   terrainMesh.receiveShadow = true;
   scene.add(terrainMesh);
   buildOuter(map);
@@ -841,8 +988,8 @@ function setWorld(w) {
   if (!waterNrm) waterNrm = waterNormals();
   waterNrm.repeat.set(28, 28);
   const wg = new THREE.PlaneGeometry(WW + MARGIN * TILE * 2, WH + MARGIN * TILE * 2).rotateX(-Math.PI / 2).translate(WW / 2, WATER_Y, WH / 2);
-  waterMesh = new THREE.Mesh(wg, waterMesh ? waterMesh.material : fogify(new THREE.MeshStandardMaterial({
-    color: 0x1a5470, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.82, normalMap: waterNrm, normalScale: new THREE.Vector2(0.5, 0.5) })));
+  buildHeightTex();
+  waterMesh = new THREE.Mesh(wg, waterMesh ? waterMesh.material : waterMaterial());
   waterMesh.renderOrder = 1; waterMesh.receiveShadow = true;
   waterMesh.material.color.setHex(TH.water);
   scene.add(waterMesh);
@@ -853,7 +1000,38 @@ function setWorld(w) {
 }
 
 // Hills and forest around the playable area so the world doesn't end in a void.
-let outerMesh = null;
+let outerMesh = null, hgtTex = null, trackFadeT = 0;
+const hgtU = { value: null };
+// terrain height as a texture so the water shader knows how deep it is
+function buildHeightTex() {
+  const d = new Uint8Array(HN * HN * 4);
+  for (let i = 0; i < HN * HN; i++) { const v = Math.max(0, Math.min(255, (HGT[i] + 24) / 80 * 255)); d[i * 4] = v; d[i * 4 + 3] = 255; }
+  if (hgtTex) hgtTex.dispose();
+  hgtTex = dataTex(d, HN, HN); hgtU.value = hgtTex;
+}
+function waterMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0x1a5470, roughness: 0.06, metalness: 0.02, transparent: true, opacity: 1, normalMap: waterNrm, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.8 });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uFog = fogU; sh.uniforms.uFogOn = fogOn; sh.uniforms.uHgt = hgtU; sh.uniforms.uTime = timeU;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFogUv; varying vec3 vWp;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vFogUv = vWp.xz / vec2(${WW}.0, ${WH}.0);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uFog; uniform sampler2D uHgt; uniform float uFogOn; uniform float uTime; varying vec2 vFogUv; varying vec3 vWp;\n' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 hu = clamp(vWp.xz / vec2(${WW}.0, ${WH}.0), 0.0, 1.0) * ${((HN - 1) / HN).toFixed(5)} + ${(0.5 / HN).toFixed(5)};
+          float th = texture2D(uHgt, hu).r * 80.0 - 24.0;
+          float dep = clamp((${WATER_Y}.0 - th) / 14.0, 0.0, 1.0);
+          vec3 shallow = diffuseColor.rgb * vec3(1.6, 2.2, 1.9) + vec3(0.02, 0.05, 0.04);
+          diffuseColor.rgb = mix(shallow, diffuseColor.rgb * 0.75, smoothstep(0.0, 0.8, dep));
+          diffuseColor.a = mix(0.35, 0.93, smoothstep(0.0, 0.55, dep));
+          float fn = vnoise(vWp.xz * 0.12 + vec2(uTime * 0.7, uTime * 0.4)) * 0.6 + vnoise(vWp.xz * 0.35 - uTime * 0.5) * 0.4;
+          float foam = (1.0 - smoothstep(0.0, 0.16, dep)) * smoothstep(0.35, 0.75, fn);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.9, 0.92), foam * 0.75);
+          diffuseColor.a = max(diffuseColor.a, foam * 0.9); }`)
+      .replace('#include <dithering_fragment>', FOG_APPLY);
+  };
+  return m;
+}
 function outerH(x, z) {
   const cx = Math.max(0, Math.min(WW, x)), cz = Math.max(0, Math.min(WH, z));
   const d = Math.hypot(x - cx, z - cz) / TILE;
@@ -1270,6 +1448,49 @@ function addBlob(r, e) {
   m.renderOrder = 1;
   r.obj.add(m);
 }
+const TRACK_MAX = 1400, TRACK_LIFE = 30;
+let trackMesh = null, trackN = 0;
+const trackBorn = new Float32Array(TRACK_MAX).fill(-1e9);
+function makeTracks() {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 32, 32);
+  for (const y0 of [3, 22]) {
+    g.fillStyle = 'rgb(205,198,186)'; g.fillRect(0, y0, 32, 7);
+    for (let x = 0; x < 32; x += 4) { g.fillStyle = 'rgb(172,163,148)'; g.fillRect(x, y0 + 1, 2, 5); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  trackMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true, fog: false, polygonOffset: true, polygonOffsetFactor: -2 }), TRACK_MAX);
+  trackMesh.material.onBeforeCompile = sh => {
+    // instance colour r = 1 + age fraction; fade the multiply toward white (no change) as marks age
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>',
+      '#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), clamp(vColor.r - 1.0, 0.0, 1.0));\n#endif');
+  };
+  trackMesh.count = 0; trackMesh.frustumCulled = false; trackMesh.renderOrder = 1;
+  const white = new THREE.Color(1, 1, 1);
+  for (let i = 0; i < TRACK_MAX; i++) { trackMesh.setMatrixAt(i, ZERO_M); trackMesh.setColorAt(i, white); }
+  scene.add(trackMesh);
+}
+function addTrack(x, z, a, w) {
+  if (!trackMesh || heightAt(x, z) < WATER_Y) return;
+  const i = trackN++ % TRACK_MAX;
+  trackMesh.setMatrixAt(i, placeM(x, heightAt(x, z) + 0.25, z, -a, 9, 1, w));
+  trackBorn[i] = time;
+  trackMesh.count = Math.min(TRACK_MAX, trackN);
+  trackMesh.instanceMatrix.needsUpdate = true;
+}
+const _tc = new THREE.Color();
+// older marks fade out: a brighter instance colour lifts the multiply toward white
+function fadeTracks() {
+  if (!trackMesh) return;
+  for (let i = 0; i < trackMesh.count; i++) {
+    const k = Math.min(1, Math.max(0, (time - trackBorn[i]) / TRACK_LIFE));
+    const v = 1 + k;
+    trackMesh.setColorAt(i, _tc.setRGB(v, v, v));
+  }
+  if (trackMesh.instanceColor) trackMesh.instanceColor.needsUpdate = true;
+}
 function selRing(r) {
   if (r.sel) return r.sel;
   const e = r.e;
@@ -1407,6 +1628,15 @@ function updUnit(r, e, dt) {
       FIRE.add(fx, h + 3, fz, rnd(-30, 30), rnd(30, 60), rnd(-30, 30), 0.4, 1.8, 0, COL.gold, COL.gold, 0.9, 0.5, 200);
     }
   }
+  if (r.kind === 'u' && !r.legs && !r.ship && !r.jet && !r.rotor && sp > 2) {
+    r.tr = (r.tr || 0) + sp * dt;
+    if (r.tr > 6) { r.tr = 0; addTrack(e.x - Math.cos(e.a) * e.r * 0.5, e.y - Math.sin(e.a) * e.r * 0.5, e.a, e.r * 1.55); }
+  }
+  if (r.rotor && Math.random() < dt * 7 && nearView(e.x, e.y)) {
+    const gy = groundY(e.x, e.y), a = Math.random() * 6.283, wet = gy <= WATER_Y + 0.1;
+    SMOKE.add(e.x + Math.cos(a) * 6, gy + 1.5, e.y + Math.sin(a) * 6, Math.cos(a) * rnd(40, 70), rnd(2, 8), Math.sin(a) * rnd(40, 70), rnd(0.7, 1.2), rnd(7, 11), 16,
+      wet ? COL.white : COL.dust0, wet ? COL.white : COL.dust1, wet ? 0.35 : 0.22, 1.5);
+  }
   if (r.kind === 'u' && !r.legs && !r.ship && !r.jet && !r.rotor && sp > 20 && Math.random() < dt * 10 && nearView(e.x, e.y)) {
     SMOKE.add(e.x - Math.cos(e.a) * 12 + rnd(-4, 4), h + 2, e.y - Math.sin(e.a) * 12 + rnd(-4, 4), rnd(-4, 4), rnd(3, 8), rnd(-4, 4), rnd(0.7, 1.2), rnd(5, 8), 12, COL.dust0, COL.dust1, 0.3, 1.5);
   }
@@ -1498,7 +1728,7 @@ function render(dt) {
   const S = H.S, adt = S.paused ? 0 : dt;
   time += adt;
   applyCam(S.cam, S.shake);
-  const ext = Math.max(VW, VH) / S.cam.z * 0.85 + 150, sc = sun.shadow.camera;
+  const ext = Math.max(VW, VH) / S.cam.z * 0.72 + 120, sc = sun.shadow.camera;
   if (Math.abs(sc.right - ext) > 1) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); }
   const tx = S.cam.x, tz = S.cam.y - ext * 0.2;
   sun.target.position.set(tx, 0, tz); sun.position.set(tx - 700, 1300, tz + 560);
@@ -1514,6 +1744,7 @@ function render(dt) {
   updGhost();
   if (waterNrm) { waterNrm.offset.x = time * 0.012; waterNrm.offset.y = time * 0.007; }
   timeU.value = time;
+  trackFadeT -= dt; if (trackFadeT <= 0) { trackFadeT = 0.5; fadeTracks(); }
   const D = camDist(S.cam.z);
   scene.fog.near = D * 1.15; scene.fog.far = D * 3.6;
   if (QUAL === 'high' && post) renderPost(); else renderer.render(scene, camera);

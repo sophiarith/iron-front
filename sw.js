@@ -1,6 +1,7 @@
 /* Iron Front service worker: caches the game so it works fully offline. */
-const CACHE = 'ironfront-v6';
-const LOCAL = ['./', './index.html', './vendor/three.min.js', './sim.js', './render3d.js', './game.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const CACHE = 'ironfront-v7';
+const LOCAL = ['./', './index.html', './vendor/three.min.js', './sim.js', './render3d.js', './game.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
+  './tex/aerial_grass_rock_diff.jpg', './tex/aerial_grass_rock_nor.jpg', './tex/aerial_rocks_02_diff.jpg', './tex/aerial_rocks_02_nor.jpg', './tex/aerial_sand_diff.jpg', './tex/aerial_sand_nor.jpg', './tex/coast_sand_01_diff.jpg', './tex/coast_sand_01_nor.jpg', './tex/dirt_aerial_02_diff.jpg', './tex/dirt_aerial_02_nor.jpg', './tex/forest_leaves_02_diff.jpg', './tex/forest_leaves_02_nor.jpg', './tex/snow_field_aerial_diff.jpg', './tex/snow_field_aerial_nor.jpg'];
 const REMOTE = ['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 
 self.addEventListener('install', e => {

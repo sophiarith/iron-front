@@ -33,3 +33,7 @@ Both players need internet for online matches; the host runs the simulation and 
 
 To tweak balance, edit the `BUILDINGS`, `UNITS` and `WEAPONS` tables at the top of `sim.js`. `BUILD_SPEED` there controls how fast everything is built.
 After changing files on a live site, bump `CACHE` in `sw.js` so installed copies update.
+
+## Credits
+
+Ground textures in `tex/` are from [Poly Haven](https://polyhaven.com) and are CC0 (public domain).
