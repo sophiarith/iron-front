@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#24405f"/><stop offset="1" stop-color="#0d1117"/></radialGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa0ff"/><stop offset="1" stop-color="#1d4c99"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <g transform="translate(256 276) rotate(-30)">
+    <rect x="-150" y="-112" width="300" height="52" rx="14" fill="#25272a"/>
+    <rect x="-150" y="60" width="300" height="52" rx="14" fill="#25272a"/>
+    <rect x="-140" y="-74" width="280" height="148" rx="18" fill="url(#hull)" stroke="#0f2a55" stroke-width="8"/>
+    <rect x="30" y="-18" width="190" height="36" rx="8" fill="#2f3337"/>
+    <circle cx="0" cy="0" r="70" fill="#3d8bff" stroke="#0f2a55" stroke-width="10"/>
+    <circle cx="-18" cy="-20" r="22" fill="#ffffff" opacity=".25"/>
+  </g>
+  <text x="256" y="470" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="64" fill="#f2b233" letter-spacing="6">IRON</text>
+</svg>

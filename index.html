@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Iron Front — a real-time strategy game. Build a base, harvest ore, and crush the enemy. Play offline vs AI or online 1v1.">
+<title>Iron Front</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0d1117;--panel:#141a22;--panel2:#1c242f;--line:#2b3542;--text:#e6edf3;--dim:#8b98a8;--acc:#f2b233;--good:#3fd36b;--bad:#ff5a4a;--blue:#3d8bff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:disabled{opacity:.4;cursor:not-allowed}
+.hidden{display:none!important}
+.dim{color:var(--dim)} .bad{color:var(--bad)} .good{color:var(--good)}
+
+/* ---------- screens ---------- */
+.screen{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;
+  background:radial-gradient(1200px 600px at 20% 10%,rgba(61,139,255,.16),transparent 60%),radial-gradient(900px 500px at 90% 100%,rgba(255,77,61,.14),transparent 60%),rgba(8,11,15,.94)}
+.card{width:100%;max-width:440px;background:rgba(20,26,34,.92);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.5);margin:auto}
+h1{margin:0;font-size:40px;letter-spacing:4px;font-weight:900;text-align:center}
+h1 span{color:var(--acc)}
+h2{margin:0 0 10px;font-size:22px}
+.sub{text-align:center;color:var(--dim);margin:4px 0 18px;letter-spacing:1px;font-size:13px;text-transform:uppercase}
+.big{display:block;width:100%;padding:14px;border-radius:10px;background:var(--acc);color:#1a1200;font-weight:800;font-size:16px;margin:8px 0}
+.big.alt{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}
+.seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{padding:8px 12px;color:var(--dim)} .seg button.on{background:var(--acc);color:#1a1200;font-weight:700}
+.sect{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.sect .lbl{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin-bottom:4px}
+.join{display:flex;gap:8px}
+.join input{flex:1;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0b0f14;color:var(--text);font:700 18px/1 ui-monospace,monospace;letter-spacing:4px;text-transform:uppercase;text-align:center;user-select:text;-webkit-user-select:text}
+.join button{padding:0 18px;border-radius:10px;background:var(--blue);color:#fff;font-weight:700}
+#netStatus{min-height:18px;margin-top:8px;font-size:13px}
+.link{display:block;margin:14px auto 0;color:var(--dim);text-decoration:underline}
+.foot{margin-top:10px;text-align:center;font-size:12px}
+.code{font:800 44px/1 ui-monospace,monospace;letter-spacing:8px;text-align:center;padding:16px;background:#0b0f14;border:1px dashed var(--acc);border-radius:12px;color:var(--acc);margin:10px 0}
+.btnrow{display:flex;gap:8px} .btnrow .big{flex:1}
+.help h3{margin:14px 0 4px;font-size:15px;color:var(--acc)}
+.help ul{margin:0;padding-left:18px;color:#c9d3de} .help li{margin:3px 0}
+.help kbd{background:#0b0f14;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+#overTitle{font-size:44px} #overTitle.good{color:var(--good)} #overTitle.bad{color:var(--bad)}
+#overStats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}
+#overStats div{background:var(--panel2);border-radius:10px;padding:10px 4px;text-align:center}
+#overStats b{display:block;font-size:20px} #overStats span{font-size:11px;color:var(--dim);text-transform:uppercase}
+
+/* ---------- game layout ---------- */
+#game{position:fixed;inset:0;display:flex;background:#000}
+#viewWrap{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#side{width:236px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px;padding:8px;padding-right:max(8px,env(safe-area-inset-right));min-height:0}
+#sideA{display:flex;flex-direction:column;gap:8px}
+#sideB{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
+#mini{width:100%;aspect-ratio:1/1;background:#000;border:1px solid var(--line);border-radius:6px;touch-action:none;display:block}
+#selinfo{font-size:12px;min-height:46px;background:var(--panel2);border-radius:8px;padding:6px 8px}
+.sname{font-weight:700;font-size:13px;margin-bottom:3px}
+.hpbar{height:6px;background:#000;border-radius:3px;overflow:hidden;margin:3px 0}
+.hpbar i{display:block;height:100%;background:var(--good)}
+.sm{margin-top:5px;padding:5px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:12px;color:var(--acc)}
+#tabs{display:flex;gap:4px}
+#tabs button{flex:1;padding:7px 2px;border-radius:7px;background:var(--panel2);color:var(--dim);font-size:12px;font-weight:700;position:relative}
+#tabs button.on{background:#2a3442;color:var(--text);box-shadow:inset 0 -2px 0 var(--acc)}
+#tabs button.alert::after{content:"";position:absolute;top:4px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--good);animation:pulse 1s infinite}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow-y:auto;align-content:start;flex:1;min-height:0;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+.bb{position:relative;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 2px 3px;display:flex;flex-direction:column;align-items:center;overflow:hidden;min-height:78px;text-align:center}
+.bb:active{transform:scale(.97)}
+.bb canvas{width:100%;max-width:76px;height:auto;aspect-ratio:4/3;pointer-events:none}
+.bb .nm{font-size:10px;line-height:1.1;color:#d5dde6;pointer-events:none}
+.bb .cs{font-size:10px;color:var(--acc);font-weight:700;pointer-events:none}
+.bb .prog{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(242,178,51,.3);pointer-events:none;transition:height .15s linear}
+.bb .badge{position:absolute;top:2px;right:2px;background:var(--acc);color:#1a1200;border-radius:8px;font-size:9px;padding:1px 5px;font-weight:800;pointer-events:none}
+.bb .x{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:11px;display:none;align-items:center;justify-content:center}
+.bb.active .x{display:flex}
+.bb .lk{position:absolute;left:0;right:0;bottom:0;padding:2px 2px 3px;font-size:9px;line-height:1.15;color:#ff8f82;background:var(--panel2);display:none;pointer-events:none}
+.bb.locked{opacity:.55} .bb.locked .nm,.bb.locked .cs{visibility:hidden} .bb.locked canvas{filter:grayscale(1)} .bb.locked .lk{display:block}
+.bb.busy{opacity:.6}
+.bb.poor .cs{color:var(--bad)}
+.bb.ready{border-color:var(--good);animation:glow 1s infinite alternate}
+.bb.ready .badge{background:var(--good)}
+@keyframes glow{from{box-shadow:0 0 0 rgba(63,211,107,0)}to{box-shadow:0 0 12px rgba(63,211,107,.7)}}
+@keyframes pulse{50%{opacity:.3}}
+
+#topbar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));padding-left:max(8px,env(safe-area-inset-left));pointer-events:none;background:linear-gradient(rgba(0,0,0,.6),transparent)}
+#topbar>*{pointer-events:auto}
+.pill{background:rgba(13,17,23,.85);border:1px solid var(--line);border-radius:20px;padding:5px 12px;font-weight:800;font-variant-numeric:tabular-nums}
+#credits{color:var(--acc);font-size:16px;min-width:84px;text-align:center}
+#power{font-size:13px;color:var(--good)} #power.bad{color:var(--bad);animation:pulse 1s infinite}
+.sp{flex:1;pointer-events:none!important}
+.tb{width:38px;height:38px;border-radius:10px;background:rgba(13,17,23,.85);border:1px solid var(--line);font-size:17px}
+#cmdbar{position:absolute;left:8px;left:max(8px,env(safe-area-inset-left));bottom:8px;bottom:max(8px,env(safe-area-inset-bottom));display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 16px)}
+.cb{min-width:48px;height:44px;padding:0 8px;border-radius:10px;background:rgba(13,17,23,.85);border:1px solid var(--line);font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.cb i{font-style:normal;font-size:16px}
+.cb.on{background:var(--acc);color:#1a1200;border-color:var(--acc)}
+#toast{position:absolute;top:52px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:max-content;max-width:92%}
+.tmsg{background:rgba(13,17,23,.9);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:13px;transition:opacity .5s;text-align:center}
+.tmsg.bad{border-color:var(--bad);color:#ffb3aa} .tmsg.good{border-color:var(--good);color:#b6f5c8}
+.tmsg.fade{opacity:0}
+#placebar{position:absolute;left:50%;bottom:62px;transform:translateX(-50%);background:rgba(13,17,23,.92);border:1px solid var(--good);border-radius:12px;padding:8px 10px;display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+#placebar button{padding:7px 12px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-weight:700}
+#placebar #bPlaceOk{background:var(--good);color:#00230d;border-color:var(--good)}
+
+/* phones in landscape */
+@media (max-height:520px) and (orientation:landscape){
+  #side{width:196px;padding:5px;gap:5px}
+  #sideA{flex-direction:row;gap:5px}
+  #mini{width:92px;flex:none}
+  #selinfo{flex:1;min-height:0;font-size:11px;padding:4px 6px;overflow:hidden}
+  #grid{grid-template-columns:repeat(3,1fr);gap:4px}
+  .bb{min-height:58px} .bb .nm{display:none}
+  .cb{height:38px;min-width:42px}
+  .tb{width:34px;height:34px}
+}
+/* phones / tablets in portrait */
+@media (orientation:portrait) and (max-width:900px){
+  #game{flex-direction:column}
+  #side{width:100%;height:40%;max-height:340px;border-left:0;border-top:1px solid var(--line);flex-direction:row;padding-bottom:max(8px,env(safe-area-inset-bottom));padding-right:8px}
+  #sideA{width:36%;max-width:170px;flex:none}
+  #sideB{flex:1;min-width:0}
+  #selinfo{flex:1;overflow:hidden}
+  #grid{grid-template-columns:repeat(3,1fr)}
+  #placebar{bottom:58px}
+}
+@media (max-width:420px) and (orientation:portrait){ .bb .nm{font-size:9px} h1{font-size:32px} }
+</style>
+</head>
+<body>
+
+<!-- ============ main menu ============ -->
+<div id="menu" class="screen">
+  <div class="card">
+    <h1>IRON<span>FRONT</span></h1>
+    <div class="sub">Real-time strategy · offline & online</div>
+    <div class="row"><span>AI difficulty</span>
+      <div class="seg" id="diff"><button data-d="easy">Easy</button><button data-d="normal" class="on">Normal</button><button data-d="hard">Hard</button></div>
+    </div>
+    <button class="big" id="bPlay">▶ Skirmish vs AI</button>
+    <div class="sect">
+      <div class="lbl">Online 1 vs 1</div>
+      <button class="big alt" id="bHost">Host an online match</button>
+      <div class="join"><input id="code" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="bJoin">Join</button></div>
+      <div id="netStatus" class="dim"></div>
+    </div>
+    <button class="big alt hidden" id="bInstall">⬇ Install app</button>
+    <button class="link" id="bHelp">How to play</button>
+    <div class="foot dim" id="installHint"></div>
+  </div>
+</div>
+
+<!-- ============ host lobby ============ -->
+<div id="lobby" class="screen hidden">
+  <div class="card">
+    <h2>Hosting online match</h2>
+    <div class="dim">Your game code:</div>
+    <div class="code" id="hostCode">·····</div>
+    <p class="dim" id="lobbyStatus">Contacting matchmaking server…</p>
+    <div class="btnrow"><button class="big alt" id="bCopy">Copy code</button><button class="big alt" id="bCancelHost">Cancel</button></div>
+  </div>
+</div>
+
+<!-- ============ help ============ -->
+<div id="help" class="screen hidden">
+  <div class="card help">
+    <h2>How to play</h2>
+    <div class="dim">Destroy every enemy structure. Protect your Command HQ — without it you can't construct new buildings.</div>
+    <h3>Economy</h3>
+    <ul>
+      <li>Build a <b>Power Plant</b>, then an <b>Ore Refinery</b> (it comes with a free Harvester).</li>
+      <li>Harvesters collect gold ore and turn it into credits automatically.</li>
+      <li>Keep power ≥ usage, or production and defenses slow down.</li>
+    </ul>
+    <h3>Building</h3>
+    <ul>
+      <li>Tap a building in the <b>Base</b> tab to start it. When it says READY, tap it again and place it near your base.</li>
+      <li><b>Infantry</b> and <b>Vehicles</b> tabs queue units (Barracks / War Factory needed).</li>
+      <li>Rockets beat tanks, rifles beat infantry, tanks beat almost everything.</li>
+    </ul>
+    <h3>Touch</h3>
+    <ul>
+      <li>Tap a unit to select it · double-tap to select all of that type on screen.</li>
+      <li>Tap the ground to move, tap an enemy to attack.</li>
+      <li>Drag to scroll, pinch to zoom. Turn on <b>Box</b> to drag-select a group.</li>
+      <li><b>A-Move</b> = attack-move (fight anything on the way) · <b>Army</b> selects all combat units.</li>
+    </ul>
+    <h3>Mouse & keyboard</h3>
+    <ul>
+      <li>Left-click to select / drag a box · left- or right-click to move & attack.</li>
+      <li>Right-drag or arrow keys to scroll · wheel to zoom.</li>
+      <li><kbd>A</kbd> attack-move · <kbd>S</kbd> stop · <kbd>Q</kbd> select army · <kbd>H</kbd> go to base · <kbd>Ctrl</kbd>+<kbd>1-9</kbd> set group · <kbd>1-9</kbd> recall · <kbd>Del</kbd> sell · <kbd>Esc</kbd> menu.</li>
+    </ul>
+    <h3>Online</h3>
+    <ul>
+      <li>One player taps <b>Host</b> and shares the 5-letter code; the other enters it and taps <b>Join</b>. Works across phones, tablets and computers.</li>
+    </ul>
+    <button class="big" id="bHelpBack">Got it</button>
+  </div>
+</div>
+
+<!-- ============ pause ============ -->
+<div id="pause" class="screen hidden">
+  <div class="card">
+    <h2 id="bPauseLbl">Paused</h2>
+    <button class="big" id="bResume">Resume</button>
+    <button class="big alt" id="bSurrender">Surrender</button>
+    <button class="big alt" id="bQuit">Quit to main menu</button>
+  </div>
+</div>
+
+<!-- ============ game over ============ -->
+<div id="over" class="screen hidden">
+  <div class="card" style="text-align:center">
+    <h1 id="overTitle">Victory!</h1>
+    <div class="dim" id="overSub"></div>
+    <div id="overStats"></div>
+    <button class="big" id="bAgain">Play again</button>
+    <button class="big alt" id="bMenu">Main menu</button>
+  </div>
+</div>
+
+<!-- ============ game ============ -->
+<div id="game" class="hidden">
+  <div id="viewWrap">
+    <canvas id="view"></canvas>
+    <div id="topbar">
+      <div class="pill" id="credits">$0</div>
+      <div class="pill" id="power">⚡ 0/0</div>
+      <div class="sp"></div>
+      <button class="tb" id="bSound" title="Sound">🔊</button>
+      <button class="tb" id="bFull" title="Fullscreen">⛶</button>
+      <button class="tb" id="bMenuTop" title="Menu">☰</button>
+    </div>
+    <div id="toast"></div>
+    <div id="cmdbar">
+      <button class="cb" id="bBox"><i>⬚</i>Box</button>
+      <button class="cb" id="bAmove"><i>⚔</i>A-Move</button>
+      <button class="cb" id="bStop"><i>■</i>Stop</button>
+      <button class="cb" id="bArmy"><i>★</i>Army</button>
+      <button class="cb" id="bBase"><i>⌂</i>Base</button>
+      <button class="cb" id="bDesel"><i>✕</i>Clear</button>
+    </div>
+    <div id="placebar" class="hidden">
+      <span>Place <b id="placeName"></b></span>
+      <button id="bPlaceOk">Place</button>
+      <button id="bPlaceCancel">Cancel</button>
+    </div>
+  </div>
+  <div id="side">
+    <div id="sideA">
+      <canvas id="mini"></canvas>
+      <div id="selinfo"></div>
+    </div>
+    <div id="sideB">
+      <div id="tabs">
+        <button data-tab="base" class="on">Base</button>
+        <button data-tab="inf">Infantry</button>
+        <button data-tab="veh">Vehicles</button>
+      </div>
+      <div id="grid"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script src="sim.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

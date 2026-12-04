@@ -1,0 +1,16 @@
+{
+  "name": "Iron Front — Real-Time Strategy",
+  "short_name": "Iron Front",
+  "description": "Build a base, harvest ore and destroy the enemy. Play offline vs AI or online 1v1.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

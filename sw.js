@@ -1,0 +1,39 @@
+/* Iron Front service worker: caches the game so it works fully offline. */
+const CACHE = 'ironfront-v1';
+const LOCAL = ['./', './index.html', './sim.js', './game.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const REMOTE = ['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
+
+self.addEventListener('install', e => {
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await c.addAll(LOCAL);
+    for (const url of REMOTE) { try { await c.add(new Request(url, { mode: 'cors' })); } catch (err) { /* optional */ } }
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+// Serve from cache immediately, refresh the cache in the background (stale-while-revalidate).
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  const cacheable = url.origin === location.origin || REMOTE.includes(req.url);
+  if (!cacheable) return;
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    const hit = await c.match(req, { ignoreSearch: true });
+    const net = fetch(req).then(res => { if (res && res.ok) c.put(req, res.clone()); return res; }).catch(() => null);
+    if (hit) { e.waitUntil(net); return hit; }
+    const res = await net;
+    if (res) return res;
+    if (req.mode === 'navigate') return (await c.match('./index.html')) || Response.error();
+    return Response.error();
+  })());
+});
