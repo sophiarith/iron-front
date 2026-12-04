@@ -23,6 +23,8 @@ const BUILDINGS = {
   navalyard:{ name: 'Naval Yard',   w: 3, h: 3, cost: 1200, power: -30, hp: 1000, time: 12, req: ['factory'],  sight: 6, water: true, near: 9 },
   silo:     { name: 'Missile Silo', w: 2, h: 2, cost: 2500, power: -60, hp: 1000, time: 16, req: ['airfield'], sight: 5 },
 };
+const REPAIR_TIME = 20;     // seconds to repair a building from 0 to full
+const REPAIR_COST = 0.5;    // share of the building price for a full repair
 const SILO_TIME = 150;       // seconds to charge the silo missile
 const NUKE_R = 3.6, NUKE_DMG = 700;
 
@@ -97,16 +99,30 @@ function turnToward(a, b, max) {
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 // ---------------------------------------------------------------- map generation
+// Map types share one generator with different shapes; the theme only changes the look.
+const MAPS = {
+  river:   { name: 'River Valley',  theme: 'temperate', desc: 'Green valley split by a winding river',
+             riverW: 1.9, sinA: 3, sinF: 0.13, fordW: 2.6, fords: [0, 20], lakes: 4, rocks: 18, rockR: [0.8, 1.7], ore: 750, fields: 3 },
+  islands: { name: 'Archipelago',   theme: 'tropical',  desc: 'A wide sea with land bridges — great for navies',
+             riverW: 6.2, sinA: 5, sinF: 0.09, fordW: 3.4, fords: [0, 22], lakes: 6, rocks: 10, rockR: [0.8, 1.6], ore: 850, fields: 3, islets: 7 },
+  desert:  { name: 'Desert Canyon', theme: 'desert',    desc: 'Dunes, red canyon walls and oasis pools',
+             riverW: 1.4, sinA: 6, sinF: 0.1, fordW: 3, fords: [0, 13, 26], lakes: 3, rocks: 34, rockR: [1.1, 2.5], ore: 900, fields: 4 },
+  snow:    { name: 'Frozen Front',  theme: 'snow',      desc: 'Snowfields, an icy river and rocky passes',
+             riverW: 2.3, sinA: 4, sinF: 0.16, fordW: 2.4, fords: [0, 20], lakes: 5, rocks: 26, rockR: [0.9, 2], ore: 700, fields: 3 },
+  autumn:  { name: 'Autumn Ridge',  theme: 'autumn',    desc: 'Forest ridges and a looping river',
+             riverW: 1.7, sinA: 9, sinF: 0.07, fordW: 2.6, fords: [0, 18], lakes: 3, rocks: 40, rockR: [0.7, 1.5], ore: 750, fields: 3 },
+};
 // Maps are 180° rotationally symmetric so both sides are equally fair.
-function genMap(seed) {
-  for (let k = 0; k < 40; k++) {
-    const m = tryGenMap((seed + k * 7919) >>> 0);
-    if (m) { m.seed = seed; return m; }
+function genMap(seed, type) {
+  const cfg = MAPS[type] || MAPS.river;
+  for (let k = 0; k < 60; k++) {
+    const m = tryGenMap((seed + k * 7919) >>> 0, cfg);
+    if (m) { m.seed = seed; m.type = MAPS[type] ? type : 'river'; m.theme = cfg.theme; return m; }
   }
   throw new Error('map generation failed');
 }
 
-function tryGenMap(seed) {
+function tryGenMap(seed, cfg) {
   const R = mulberry32(seed);
   const W = MAP_W, H = MAP_H;
   const terrain = new Uint8Array(MAP_N), ore = new Uint16Array(MAP_N), deco = new Uint8Array(MAP_N), fordM = new Uint8Array(MAP_N);
@@ -122,29 +138,47 @@ function tryGenMap(seed) {
   const getT = (x, y) => terrain[y * W + x];
   for (let i = 0; i < MAP_N; i++) deco[i] = (R() * 256) | 0;
 
-  // A winding river across the anti-diagonal with three fords.
+  // A winding river (or sea) across the anti-diagonal with fords / land bridges.
+  const riverDv = (x, y) => {
+    const px = x - c, py = y - c, u = (px - py) / Math.SQRT2, v = (px + py) / Math.SQRT2;
+    return Math.abs(v - cfg.sinA * Math.sin(u * cfg.sinF));
+  };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const px = x - c, py = y - c;
-    const u = (px - py) / Math.SQRT2, v = (px + py) / Math.SQRT2;
-    const dv = Math.abs(v - 3 * Math.sin(u * 0.13));
-    const au = Math.abs(u);
-    const ford = au < 2.6 || Math.abs(au - 20) < 2.6;
+    const px = x - c, py = y - c, au = Math.abs((px - py) / Math.SQRT2);
+    const dv = riverDv(x, y);
+    const ford = cfg.fords.some(f => Math.abs(au - f) < cfg.fordW);
     const i = y * W + x;
-    if (dv < 1.9) { terrain[i] = ford ? SAND : WATER; if (ford) fordM[i] = 1; }
-    else if (dv < 2.9) terrain[i] = SAND;
+    if (dv < cfg.riverW) { terrain[i] = ford ? SAND : WATER; if (ford) fordM[i] = 1; }
+    else if (dv < cfg.riverW + 1) terrain[i] = SAND;
+  }
+  // small islands in a wide sea
+  for (let k = 0; k < (cfg.islets || 0); k++) {
+    const cx = 4 + R() * (W - 8), cy = 4 + R() * (H - 8);
+    if (riverDv(cx, cy) > cfg.riverW - 2) continue;
+    const r = 0.8 + R() * 1.4;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = Math.round(cx + dx), y = Math.round(cy + dy);
+      if (inb(x, y) && Math.hypot(x - cx, y - cy) < r && !fordM[y * W + x]) setT(x, y, R() < 0.5 ? ROCK : GRASS);
+    }
   }
   // A canal from near each base to the river so ships can reach the enemy.
   const segD = (x, y, ax, ay, bx, by) => {
     const vx = bx - ax, vy = by - ay, t = clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1);
     return Math.hypot(x - ax - vx * t, y - ay - vy * t);
   };
+  // run the canal from (15,21) toward the river and stop once it reaches open water
+  let ex = 33, ey = 46.5;
+  for (let t = 0.3; t <= 1.8; t += 0.02) {
+    const x = 15 + (33 - 15) * t, y = 21 + (46.5 - 21) * t;
+    if (riverDv(x, y) < cfg.riverW * 0.6) { ex = x + (33 - 15) * 0.06; ey = y + (46.5 - 21) * 0.06; break; }
+  }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const d = segD(x, y, 15, 21, 33, 46.5) + (R() - 0.5) * 0.3;
+    const d = segD(x, y, 15, 21, ex, ey) + (R() - 0.5) * 0.3;
     if (d < 1.35) setT(x, y, WATER);
     else if (d < 2.3 && getT(x, y) !== WATER) setT(x, y, SAND);
   }
   // Lakes
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < cfg.lakes; k++) {
     const cx = 4 + R() * (W - 8), cy = 4 + R() * (H - 8);
     if (nearBase(cx, cy, 15)) continue;
     const r = 1.8 + R() * 2.6;
@@ -157,10 +191,10 @@ function tryGenMap(seed) {
     }
   }
   // Rock outcrops
-  for (let k = 0; k < 18; k++) {
+  for (let k = 0; k < cfg.rocks; k++) {
     const cx = 3 + R() * (W - 6), cy = 3 + R() * (H - 6);
     if (nearBase(cx, cy, 12)) continue;
-    const r = 0.8 + R() * 1.7;
+    const r = cfg.rockR[0] + R() * (cfg.rockR[1] - cfg.rockR[0]);
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
       const x = Math.round(cx + dx), y = Math.round(cy + dy);
       if (!inb(x, y)) continue;
@@ -187,11 +221,11 @@ function tryGenMap(seed) {
   field(20, 9.5, 2.7, 520);
   field(9.5, 21, 2.7, 520);
   let made = 0;
-  for (let k = 0; k < 40 && made < 3; k++) {
+  for (let k = 0; k < 60 && made < cfg.fields; k++) {
     const cx = 6 + R() * (W - 12), cy = 6 + R() * (H - 12);
     if (nearBase(cx, cy, 20)) continue;
-    if (Math.abs((cx - c) + (cy - c)) < 6) continue; // keep off the river
-    field(cx, cy, 2.4 + R() * 1.4, 750);
+    if (riverDv(cx, cy) < cfg.riverW + 4) continue; // keep off the river
+    field(cx, cy, 2.4 + R() * 1.4, cfg.ore);
     made++;
   }
   // Connectivity: everything must be reachable from base 0, and base 1 must be reachable.
@@ -247,9 +281,9 @@ function newTeam(id) {
 
 // ---------------------------------------------------------------- world
 class World {
-  constructor(seed) {
+  constructor(seed, mapType) {
     this.seed = seed;
-    this.map = genMap(seed);
+    this.map = genMap(seed, mapType);
     this.ents = []; this.byId = new Map(); this.nextId = 1; this.time = 0;
     this.bmap = new Int32Array(MAP_N);
     this.teams = [newTeam(0), newTeam(1)];
@@ -662,6 +696,12 @@ class World {
         q.items.splice(i, 1); T.credits += d.cost;
         break;
       }
+      case 'repair': {
+        const b = this.byId.get(c.id);
+        if (!b || b.dead || b.kind !== 'b' || b.team !== team) return;
+        b.rep = !b.rep && b.hp < b.maxHp;
+        break;
+      }
       case 'sell': {
         const b = this.byId.get(c.id);
         if (!b || b.dead || b.kind !== 'b' || b.team !== team || b.type === 'hq') return;
@@ -1003,6 +1043,14 @@ class World {
 
   updateBuilding(b, dt) {
     const d = BUILDINGS[b.type];
+    if (b.rep) {
+      const T = this.teams[b.team];
+      const heal = Math.min(b.maxHp - b.hp, b.maxHp / REPAIR_TIME * dt);
+      const cost = heal / b.maxHp * (d.cost || 1500) * REPAIR_COST;
+      if (heal <= 0) b.rep = false;
+      else if (T.credits >= cost) { T.credits -= cost; b.hp += heal; }
+      else { b.rep = false; this.note(b.team, 'Repair stopped: not enough credits', 'error'); }
+    }
     if (!d.weapon) return;
     const W = WEAPONS[d.weapon];
     b.cool -= dt; b.scanT -= dt;
@@ -1021,6 +1069,22 @@ class World {
         const T = this.teams[b.team];
         b.cool = W.cd * (T.powerUse > T.powerProd ? 2 : 1);
       }
+    }
+  }
+
+  // Idle, damaged units next to their own production building get patched up for a small fee.
+  serviceUnits(dt) {
+    for (const u of this.ents) {
+      if (u.dead || u.kind !== 'u' || u.hp >= u.maxHp || u.path || u.target) continue;
+      if (this.time - u.lastHit < 4) continue;
+      const d = UNITS[u.type], from = d.cat === 'veh' ? 'factory' : d.from;
+      const b = this.nearestOwn(u, from);
+      if (!b || this.distTo(u, b) > 3.5 * TILE) continue;
+      const T = this.teams[u.team];
+      const heal = Math.min(u.maxHp - u.hp, u.maxHp / 15 * dt), cost = heal / u.maxHp * d.cost * 0.35;
+      if (T.credits < cost) continue;
+      T.credits -= cost; u.hp += heal;
+      if (Math.random() < 0.5) this.fxOut.push({ k: 'fix', x: u.x | 0, y: u.y | 0 });
     }
   }
 
@@ -1065,6 +1129,8 @@ class World {
     this.recalcT -= dt;
     if (this.recalcT <= 0) { this.recalcT = 1; this.recalc(); }
     for (const T of this.teams) this.updateProduction(T, dt);
+    this.repairT = (this.repairT || 0) - dt;
+    if (this.repairT <= 0) { this.repairT = 0.5; this.serviceUnits(0.5); }
     for (const ai of this.ais) ai.update(dt);
     const n = this.ents.length;
     for (let i = 0; i < n; i++) {
@@ -1110,9 +1176,9 @@ class World {
 
 // ---------------------------------------------------------------- AI opponent
 const AI_LEVELS = {
-  easy:   { inc: 0.7,  build: 0.8,  wave: 5, first: 300, grow: 1, maxDef: 2, harv: 1 },
-  normal: { inc: 1,    build: 1,    wave: 6, first: 200, grow: 2, maxDef: 4, harv: 1 },
-  hard:   { inc: 1.35, build: 1.25, wave: 8, first: 130, grow: 2, maxDef: 6, harv: 2 },
+  easy:   { inc: 0.5,  build: 0.6,  wave: 4, first: 480, grow: 1, maxDef: 1, harv: 1, credits: 2000, silo: false, repair: false, think: 2 },
+  normal: { inc: 0.75, build: 0.8,  wave: 5, first: 330, grow: 1, maxDef: 3, harv: 1, credits: 3000, silo: true,  repair: true,  think: 1.5 },
+  hard:   { inc: 1.35, build: 1.25, wave: 8, first: 130, grow: 2, maxDef: 6, harv: 2, credits: 4000, silo: true,  repair: true,  think: 1 },
 };
 
 class AI {
@@ -1121,8 +1187,9 @@ class AI {
     this.D = AI_LEVELS[this.level];
     const T = world.teams[team];
     T.incomeMult = this.D.inc; T.buildMult = this.D.build;
+    if (world.time < 1) T.credits = Math.min(T.credits, this.D.credits);
     this.t = Math.random(); this.wave = this.D.wave; this.attackers = new Set(); this.placeFail = 0;
-    this.order = ['power', 'barracks', 'refinery', 'power', 'factory', 'pillbox', 'power', 'turret', 'refinery', 'power', 'sam', 'airfield',
+    this.order = ['power', 'refinery', 'barracks', 'power', 'factory', 'pillbox', 'power', 'turret', 'refinery', 'power', 'sam', 'airfield',
       'power', 'navalyard', 'turret', 'power', 'sam', 'pillbox', 'power', 'silo'];
     this.noWater = 0;
     this.want = {}; // remembered unit choice per queue, so pricey units are saved for
@@ -1131,7 +1198,7 @@ class AI {
   update(dt) {
     this.t -= dt;
     if (this.t > 0) return;
-    this.t = 1;
+    this.t = this.D.think;
     this.think();
   }
 
@@ -1184,6 +1251,8 @@ class AI {
       this.want[cat] = pick;
       if (T.credits >= UNITS[pick].cost + reserve) { w.cmd(me, { t: 'train', type: pick }); this.want[cat] = null; }
     }
+    // repair damaged buildings when there is spare money
+    if (this.D.repair && T.credits > 600) for (const b of mine) if (b.kind === 'b' && !b.rep && b.hp < b.maxHp * 0.6 && w.time - b.lastHit > 3) w.cmd(me, { t: 'repair', id: b.id });
     // missile silo: hit the densest group of enemy buildings
     if (T.silo >= 1) {
       const bs = enemy.filter(e => e.kind === 'b');
@@ -1236,6 +1305,7 @@ class AI {
     const need = {};
     for (const t of this.order) {
       if (t === 'navalyard' && this.noWater > 2) continue;
+      if (t === 'silo' && !this.D.silo) continue;
       need[t] = (need[t] || 0) + 1;
       if ((T.has[t] || 0) < need[t]) { if (ok(t)) return t; }
     }
@@ -1281,7 +1351,7 @@ class AI {
 const IF = {
   TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP, SILO_TIME, NUKE_R,
   BUILDINGS, UNITS, WEAPONS, ARMOR, TYPE_LIST, TYPE_IDX, World, AI, AI_LEVELS,
-  angDiff, turnToward, mulberry32, genMap, canHit,
+  angDiff, turnToward, mulberry32, genMap, canHit, MAPS,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = IF;
 else root.IF = IF;

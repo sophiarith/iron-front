@@ -34,6 +34,14 @@ h2{margin:0 0 10px;font-size:22px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}
 .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .seg button{padding:8px 12px;color:var(--dim)} .seg button.on{background:var(--acc);color:#1a1200;font-weight:700}
+.maplbl{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+.sm2{font-size:12px;padding:2px 4px}
+#maps{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:6px 0 4px}
+#maps button{background:var(--panel2);border:2px solid var(--line);border-radius:9px;padding:3px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--dim);font-size:10px;line-height:1.15}
+#maps button.on{border-color:var(--acc);color:var(--text)}
+#maps canvas{width:100%;aspect-ratio:1/1;border-radius:6px;display:block;image-rendering:auto}
+.mapdesc{font-size:12px;min-height:16px;margin-bottom:4px}
+@media (max-width:420px){ #maps button span{font-size:9px} }
 .sect{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .sect .lbl{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin-bottom:4px}
 .join{display:flex;gap:8px}
@@ -65,6 +73,7 @@ h2{margin:0 0 10px;font-size:22px}
 .sname{font-weight:700;font-size:13px;margin-bottom:3px}
 .hpbar{height:6px;background:#000;border-radius:3px;overflow:hidden;margin:3px 0}
 .hpbar i{display:block;height:100%;background:var(--good)}
+.btns{display:flex;gap:5px;flex-wrap:wrap} .sm.on{background:#1d4c2a;color:#8dffa8}
 .sm{margin-top:5px;padding:5px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:12px;color:var(--acc)}
 #tabs{display:flex;gap:4px}
 #bNuke.ready{background:#7a1a12;color:#fff;animation:pulse 1s infinite}
@@ -144,6 +153,12 @@ h2{margin:0 0 10px;font-size:22px}
     <div class="row"><span>AI difficulty</span>
       <div class="seg" id="diff"><button data-d="easy">Easy</button><button data-d="normal" class="on">Normal</button><button data-d="hard">Hard</button></div>
     </div>
+    <div class="lbl maplbl"><span>Map</span><button class="link sm2" id="bShuffle">🎲 New layout</button></div>
+    <div id="maps"></div>
+    <div class="dim mapdesc" id="mapDesc"></div>
+    <div class="row"><span>Graphics</span>
+      <div class="seg" id="gfx"><button data-q="high" class="on">High</button><button data-q="low">Low (faster)</button></div>
+    </div>
     <button class="big" id="bPlay">▶ Skirmish vs AI</button>
     <div class="sect">
       <div class="lbl">Online 1 vs 1</div>
@@ -178,6 +193,7 @@ h2{margin:0 0 10px;font-size:22px}
       <li>Build a <b>Power Plant</b>, then an <b>Ore Refinery</b> (it comes with a free Harvester).</li>
       <li>Harvesters collect gold ore and turn it into credits automatically.</li>
       <li>Keep power ≥ usage, or production and defenses slow down.</li>
+      <li><b>🔧 Repair</b>: select a damaged building and tap Repair (<kbd>R</kbd>) — it costs credits while it heals. Damaged units resting next to their factory, barracks, naval yard or airfield are fixed automatically.</li>
     </ul>
     <h3>Building</h3>
     <ul>

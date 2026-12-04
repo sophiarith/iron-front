@@ -1,7 +1,7 @@
 /* Iron Front — client: rendering, input (mouse/touch/keys), UI, audio, online play */
 (function () {
 'use strict';
-const { TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP, BUILDINGS, UNITS, TYPE_LIST, TYPE_IDX, World, AI, angDiff, mulberry32 } = window.IF;
+const { TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP, BUILDINGS, UNITS, TYPE_LIST, TYPE_IDX, World, AI, angDiff, mulberry32, MAPS, genMap } = window.IF;
 const $ = id => document.getElementById(id);
 const TEAM_COL = ['#3d8bff', '#ff4d3d'], TEAM_DARK = ['#1d4c99', '#992a1f'];
 const STEP = 1 / 30, ZMIN = 0.45, ZMAX = 3;
@@ -13,7 +13,7 @@ const TABS = {
 };
 
 const S = {
-  world: null, mode: null, myTeam: 0, diff: 'normal', running: false, paused: false, over: false,
+  world: null, mode: null, myTeam: 0, diff: 'normal', mapType: 'river', mapSeed: (Math.random() * 2147483647) | 0, running: false, paused: false, over: false,
   cam: { x: 0, y: 0, z: 1 }, sel: new Set(), placing: null, amove: false, boxMode: false, box: null,
   groups: {}, vis: new Uint8Array(MAP_N), explored: new Uint8Array(MAP_N),
   netFx: [], netNotes: [],
@@ -112,6 +112,7 @@ function toast(text, kind) {
 /* ============================================================ effects (drawn in 3D by render3d.js) */
 function spawnFx(f) {
   if (f.k === 'nuke') { R3D.fx(f); Snd.play('launch', 0.9); return; }
+  if (f.k === 'fix') { if (isVisAt(f.x, f.y)) R3D.fx(f); return; }
   if (f.k === 'boom' || f.k === 'die' || f.k === 'sell') {
     if (!isVisAt(f.x, f.y) && !(f.s >= 4)) return;
     const vol = f.s >= 4 ? 1 : volAt(f.x, f.y);
@@ -437,6 +438,7 @@ function setupInput() {
     S.keys[e.key] = true;
     const k = e.key.toLowerCase();
     if (k === 'n') armNuke();
+    if (k === 'r') repairSelected();
     if (k === 'escape') {
       if (S.nukeMode) S.nukeMode = false; else if (S.placing) cancelPlacing(); else if (S.amove) S.amove = false; else if (S.sel.size) S.sel.clear(); else togglePause();
     } else if (k === 'a' && !e.ctrlKey && !e.metaKey) { if (selUnits().length) S.amove = true; }
@@ -460,6 +462,11 @@ function setupInput() {
 function centerOnBase() {
   const hq = S.world.ents.find(e => e.team === S.myTeam && e.type === 'hq') || S.world.ents.find(e => e.team === S.myTeam);
   if (hq) centerOn(hq.x, hq.y);
+}
+function repairSelected() {
+  let n = 0;
+  for (const id of S.sel) { const e = S.world.byId.get(id); if (e && e.kind === 'b' && e.team === S.myTeam && (e.hp < e.maxHp || e.rep)) { issue({ t: 'repair', id }); n++; } }
+  if (n) { Snd.play('click'); S.selKey = ''; } else toast('Select a damaged building to repair');
 }
 function sellSelected() {
   for (const id of S.sel) { const e = S.world.byId.get(id); if (e && e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq') issue({ t: 'sell', id }); }
@@ -593,6 +600,7 @@ function updateSelInfo() {
   for (const id of S.sel) { const e = w.byId.get(id); if (e && !e.dead) items.push(e); else S.sel.delete(id); }
   let key = items.length ? items.map(e => e.id).join(',') + '|' + items.reduce((s, e) => s + Math.ceil(e.hp / e.maxHp * 20), 0) : 'none';
   if (items.length === 1 && items[0].type === 'harvester') key += '|' + Math.round(items[0].cargo / 60);
+  if (items.length === 1 && items[0].kind === 'b') key += '|' + (items[0].rep ? 'r' : '') + (items[0].hp < items[0].maxHp ? 'd' : '');
   if (key === S.selKey) return;
   S.selKey = key;
   const el = $('selinfo');
@@ -605,9 +613,11 @@ function updateSelInfo() {
     const p = Math.round(e.hp / e.maxHp * 100);
     let extra = '';
     if (e.type === 'harvester') extra = `<div class="dim">Ore: ${Math.round((e.cargo || 0) / HARV_CAP * 100)}%</div>`;
-    const sell = e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq' ? `<button class="sm" id="bSell">Sell +$${Math.round(def.cost * 0.5 * e.hp / e.maxHp)}</button>` : '';
-    el.innerHTML = `<div class="sname">${def.name}${e.team !== S.myTeam ? ' <span class="bad">(enemy)</span>' : ''}</div><div class="hpbar"><i style="width:${p}%"></i></div>${extra}${sell}`;
+    const sell = e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq' ? `<button class="sm" id="bSell">Sell +${Math.round(def.cost * 0.5 * e.hp / e.maxHp)}</button>` : '';
+    const fix = e.kind === 'b' && e.team === S.myTeam && (e.hp < e.maxHp || e.rep) ? `<button class="sm${e.rep ? ' on' : ''}" id="bRepair">🔧 ${e.rep ? 'Repairing…' : 'Repair'}</button>` : '';
+    el.innerHTML = `<div class="sname">${def.name}${e.team !== S.myTeam ? ' <span class="bad">(enemy)</span>' : ''}</div><div class="hpbar"><i style="width:${p}%"></i></div>${extra}<div class="btns">${fix}${sell}</div>`;
     const sb = $('bSell'); if (sb) sb.onclick = () => { sellSelected(); };
+    const rb = $('bRepair'); if (rb) rb.onclick = () => { repairSelected(); };
     return;
   }
   const counts = {};
@@ -631,9 +641,9 @@ const Net = {
       if (this.conn) { conn.on('open', () => { conn.send({ k: 'full' }); setTimeout(() => conn.close(), 400); }); return; }
       this.conn = conn;
       conn.on('open', () => {
-        const seed = (Math.random() * 2147483647) | 0;
-        conn.send({ k: 'start', seed });
-        startGame({ mode: 'host', seed, myTeam: 0 });
+        const seed = S.mapSeed, map = S.mapType;
+        conn.send({ k: 'start', seed, map });
+        startGame({ mode: 'host', seed, map, myTeam: 0 });
       });
       conn.on('data', onNetData);
       conn.on('close', onNetClose);
@@ -669,7 +679,7 @@ function netErr(err) {
 }
 function onNetData(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.k === 'start' && !S.running) startGame({ mode: 'client', seed: m.seed, myTeam: 1 });
+  if (m.k === 'start' && !S.running) startGame({ mode: 'client', seed: m.seed, map: m.map, myTeam: 1 });
   else if (m.k === 's' && S.mode === 'client' && S.running) applySnap(m);
   else if (m.k === 'c' && S.mode === 'host' && S.running) { try { S.world.cmd(1, m.c); } catch (e) { /* ignore bad input */ } }
   else if (m.k === 'full') { $('netStatus').textContent = 'That game is already full.'; }
@@ -690,7 +700,7 @@ function sendSnap() {
   for (const x of w.ents) {
     if (x.dead) continue;
     if (x.kind === 'u') e.push([x.id, TYPE_IDX[x.type], x.team, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), Math.round(x.a * 100), Math.round(x.ta * 100), x.cargo | 0]);
-    else e.push([x.id, TYPE_IDX[x.type], x.team, x.tx, x.ty, Math.ceil(x.hp), 0, Math.round(x.ta * 100), 0]);
+    else e.push([x.id, TYPE_IDX[x.type], x.team, x.tx, x.ty, Math.ceil(x.hp), 0, Math.round(x.ta * 100), x.rep ? 1 : 0]);
   }
   const ore = [];
   for (const i of w.oreDirty) ore.push(i, w.map.ore[i]);
@@ -720,7 +730,7 @@ function applySnap(m) {
     }
     e.hp = hp;
     if (e.kind === 'u') { e.nx = x; e.ny = y; e.na = an / 100; e.nta = ta / 100; e.cargo = ex; }
-    else e.nta = ta / 100;
+    else { e.nta = ta / 100; e.rep = !!ex; }
     seen.add(id);
   }
   S.firstSnap = true;
@@ -761,10 +771,11 @@ function showScreen(id) {
 }
 function startGame(opts) {
   S.mode = opts.mode; S.myTeam = opts.myTeam; S.diff = opts.diff || S.diff;
-  S.world = new World(opts.seed);
+  S.world = new World(opts.seed, opts.map);
   S.world.ais = [];
   if (S.mode !== 'client') S.world.setupStart(4000);
   if (S.mode === 'offline') S.world.ais.push(new AI(S.world, 1, S.diff));
+  if (S.mode === 'offline' && S.diff !== 'hard') S.world.teams[0].credits += S.diff === 'easy' ? 1500 : 500; // head start vs easier AI
   S.sel.clear(); S.groups = {}; S.netFx = []; S.netNotes = [];
   S.vis.fill(0); S.explored.fill(0); S.placing = null; S.amove = false; S.nukeMode = false; S.over = false; S.paused = false;
   S.firstSnap = false; S.acc = 0; S.selKey = ''; S.box = null;
@@ -876,6 +887,56 @@ function refreshNetUI() {
   if (!ok) $('netStatus').textContent = navigator.onLine === false ? 'You are offline — online play unavailable. Skirmish works offline.' : 'Online module not loaded — connect to the internet once and reload.';
   else if (!$('netStatus').dataset.keep) $('netStatus').textContent = '';
 }
+/* map picker: small previews of each map type for the current random layout */
+const PREV_COL = {
+  temperate: { g: [70, 110, 48], s: [176, 156, 110], r: [110, 104, 96], w: [34, 92, 130] },
+  tropical: { g: [62, 128, 50], s: [228, 214, 168], r: [118, 112, 98], w: [24, 150, 168] },
+  desert: { g: [200, 160, 105], s: [228, 200, 145], r: [150, 92, 62], w: [40, 130, 136] },
+  snow: { g: [226, 232, 240], s: [140, 140, 140], r: [100, 108, 120], w: [40, 72, 96] },
+  autumn: { g: [126, 112, 52], s: [176, 154, 108], r: [110, 102, 94], w: [42, 84, 110] },
+};
+function drawPreview(cv, map) {
+  const g = cv.getContext('2d'), img = g.createImageData(MAP_W, MAP_H), P = PREV_COL[map.theme] || PREV_COL.temperate;
+  for (let i = 0; i < MAP_N; i++) {
+    const t = map.terrain[i];
+    let c = t === WATER ? P.w : t === ROCK ? P.r : t === SAND ? P.s : P.g;
+    if (map.ore[i]) c = [222, 176, 46];
+    const k = 0.92 + (map.deco[i] / 255) * 0.16;
+    img.data[i * 4] = c[0] * k; img.data[i * 4 + 1] = c[1] * k; img.data[i * 4 + 2] = c[2] * k; img.data[i * 4 + 3] = 255;
+  }
+  for (const [b, col] of [[map.bases[0], [70, 140, 255]], [map.bases[1], [255, 80, 60]]])
+    for (let y = b.y; y < b.y + 3; y++) for (let x = b.x; x < b.x + 3; x++) { const i = (y * MAP_W + x) * 4; img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2]; }
+  g.putImageData(img, 0, 0);
+}
+function refreshPreviews() {
+  for (const b of document.querySelectorAll('#maps button')) {
+    try { drawPreview(b.querySelector('canvas'), genMap(S.mapSeed, b.dataset.m)); } catch (e) { /* ignore */ }
+  }
+  $('mapDesc').textContent = MAPS[S.mapType].desc;
+}
+function newSeed() { S.mapSeed = (Math.random() * 2147483647) | 0; refreshPreviews(); }
+function setupMapPicker() {
+  try { const m = localStorage.getItem('if-map'); if (m && MAPS[m]) S.mapType = m; } catch (e) { /* ignore */ }
+  const box = $('maps');
+  for (const k of Object.keys(MAPS)) {
+    const b = document.createElement('button');
+    b.dataset.m = k; b.title = MAPS[k].name;
+    const cv = document.createElement('canvas'); cv.width = MAP_W; cv.height = MAP_H;
+    b.appendChild(cv);
+    const sp = document.createElement('span'); sp.textContent = MAPS[k].name; b.appendChild(sp);
+    b.classList.toggle('on', k === S.mapType);
+    b.onclick = () => {
+      S.mapType = k;
+      for (const x of box.children) x.classList.toggle('on', x === b);
+      $('mapDesc').textContent = MAPS[k].desc;
+      try { localStorage.setItem('if-map', k); } catch (e) { /* ignore */ }
+    };
+    box.appendChild(b);
+  }
+  $('bShuffle').onclick = () => newSeed();
+  refreshPreviews();
+}
+
 function setupMenus() {
   for (const b of document.querySelectorAll('#diff button')) b.addEventListener('click', () => {
     S.diff = b.dataset.d;
@@ -883,7 +944,15 @@ function setupMenus() {
     try { localStorage.setItem('if-diff', S.diff); } catch (e) { /* ignore */ }
   });
   try { const d = localStorage.getItem('if-diff'); if (d) { const b = document.querySelector(`#diff button[data-d="${d}"]`); if (b) b.click(); } } catch (e) { /* ignore */ }
-  $('bPlay').onclick = () => { Snd.unlock(); startGame({ mode: 'offline', seed: (Math.random() * 2147483647) | 0, myTeam: 0 }); };
+  $('bPlay').onclick = () => { Snd.unlock(); startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, myTeam: 0 }); newSeed(); };
+  setupMapPicker();
+  for (const b of document.querySelectorAll('#gfx button')) b.addEventListener('click', () => {
+    for (const x of document.querySelectorAll('#gfx button')) x.classList.toggle('on', x === b);
+    R3D.setQuality(b.dataset.q);
+    try { localStorage.setItem('if-gfx', b.dataset.q); } catch (e) { /* ignore */ }
+  });
+  { const q = (() => { try { return localStorage.getItem('if-gfx'); } catch (e) { return null; } })();
+    if (q) for (const x of document.querySelectorAll('#gfx button')) x.classList.toggle('on', x.dataset.q === q); }
   $('bHost').onclick = () => {
     Snd.unlock();
     showScreen('lobby');
@@ -910,7 +979,7 @@ function setupMenus() {
   $('bResume').onclick = () => togglePause();
   $('bSurrender').onclick = () => { showScreen(null); S.paused = false; issue({ t: 'surrender' }); if (S.mode === 'offline') S.world.winner = 1; };
   $('bQuit').onclick = () => stopGame();
-  $('bAgain').onclick = () => startGame({ mode: 'offline', seed: (Math.random() * 2147483647) | 0, myTeam: 0 });
+  $('bAgain').onclick = () => { startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, myTeam: 0 }); newSeed(); };
   $('bMenu').onclick = () => stopGame();
   $('bMenuTop').onclick = () => togglePause();
   $('bSound').onclick = () => { Snd.on = !Snd.on; $('bSound').textContent = Snd.on ? '🔊' : '🔇'; Snd.unlock(); };
@@ -945,7 +1014,11 @@ function setupMenus() {
 function init() {
   view = $('view'); ctx = view.getContext('2d');
   mini = $('mini'); mctx = mini.getContext('2d');
-  try { R3D.init($('view3d'), { S, visibleEnt, ghost: ghostInfo }); }
+  try {
+    const q = (() => { try { return localStorage.getItem('if-gfx'); } catch (e) { return null; } })();
+    if (q) R3D.setQuality(q);
+    R3D.init($('view3d'), { S, visibleEnt, ghost: ghostInfo });
+  }
   catch (err) {
     $('bPlay').disabled = $('bHost').disabled = $('bJoin').disabled = true;
     $('netStatus').dataset.keep = '1';
