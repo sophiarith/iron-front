@@ -820,7 +820,7 @@ class World {
     if (e.team === ANIMAL) {
       const T = this.teams[byTeam];
       if (T && UNITS[e.type].bounty) { T.credits += UNITS[e.type].bounty; this.note(byTeam, UNITS[e.type].name + ' killed: +$' + UNITS[e.type].bounty, null); }
-      this.fxOut.push({ k: 'die', x: e.x | 0, y: e.y | 0, s: 0.5 });
+      this.fxOut.push({ k: 'die', x: e.x | 0, y: e.y | 0, s: 0.5, a: e.type });
       return;
     }
     this.teams[e.team].stats.lost++;
@@ -905,7 +905,7 @@ class World {
       const W = WEAPONS[d.weapon], dist = this.distTo(u, t);
       if (dist <= W.range * TILE) {
         u.path = null; u.a = u.ta = Math.atan2(t.y - u.y, t.x - u.x);
-        if (u.cool <= 0) { u.cool = W.cd; this.fxOut.push({ k: 'bite', x1: u.x | 0, y1: u.y | 0, x2: t.x | 0, y2: t.y | 0 }); this.damage(t, W.dmg, 'melee', ANIMAL, u.id); }
+        if (u.cool <= 0) { u.cool = W.cd; this.fxOut.push({ k: 'bite', x1: u.x | 0, y1: u.y | 0, x2: t.x | 0, y2: t.y | 0, a: u.type }); this.damage(t, W.dmg, 'melee', ANIMAL, u.id); }
       } else if (!u.path || u.repathT <= 0) { u.repathT = 0.8; this.setPath(u, t.x, t.y); }
     } else if (!u.path) {
       u.roamT = (u.roamT || 0) - dt;
@@ -941,6 +941,7 @@ class World {
         if (p >= 0) this.addUnit(type, ANIMAL, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE);
       }
       const msg = 'Warning: ' + warn;
+      this.fxOut.push({ k: 'call', x: (tx + 0.5) * TILE | 0, y: (ty + 0.5) * TILE | 0, a: type });
       this.note(0, msg, 'alert'); this.note(1, msg, 'alert');
       return;
     }

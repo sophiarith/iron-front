@@ -36,6 +36,89 @@ const Snd = {
       this.master = this.ac.createGain(); this.master.gain.value = 0.45; this.master.connect(this.ac.destination);
     } catch (e) { this.ac = null; }
   },
+  // Synthesised animal voices (no audio files). One flexible voice: pitch glide, vibrato, tremolo ("growl"), filter.
+  voice(out, now, o) {
+    const ac = this.ac, d = o.d, t0 = now + (o.at || 0);
+    const osc = ac.createOscillator(); osc.type = o.w || 'sawtooth';
+    osc.frequency.setValueAtTime(o.f0, t0);
+    if (o.fm) osc.frequency.linearRampToValueAtTime(o.fm, t0 + d * (o.fmAt || 0.4));
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1 || o.f0), t0 + d);
+    if (o.vib) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = o.vib; lg.gain.value = o.vibD || o.f0 * 0.03; l.connect(lg); lg.connect(osc.frequency); l.start(t0); l.stop(t0 + d + 0.05); }
+    const g = ac.createGain(), env = ac.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(o.g || 0.3, t0 + (o.atk || 0.04));
+    env.gain.setValueAtTime(o.g || 0.3, t0 + d * (o.hold || 0.6));
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    if (o.am) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = o.am; lg.gain.value = o.amD || 0.5; g.gain.value = 1 - (o.amD || 0.5) / 2; l.connect(lg); lg.connect(g.gain); l.start(t0); l.stop(t0 + d + 0.05); }
+    let node = osc;
+    if (o.lp || o.bp) { const f = ac.createBiquadFilter(); f.type = o.bp ? 'bandpass' : 'lowpass'; f.frequency.value = o.bp || o.lp; f.Q.value = o.q || (o.bp ? 2 : 0.8); node.connect(f); node = f; }
+    node.connect(g); g.connect(env); env.connect(out);
+    osc.start(t0); osc.stop(t0 + d + 0.05);
+  },
+  hiss(out, now, d, f0, f1, g, at = 0, type = 'bandpass', am = 0) {
+    const ac = this.ac, t0 = now + at, src = ac.createBufferSource(); src.buffer = this.noise;
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + d); f.Q.value = 1.2;
+    const e = ac.createGain(); e.gain.setValueAtTime(0.0001, t0); e.gain.exponentialRampToValueAtTime(g, t0 + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    src.connect(f); f.connect(e);
+    if (am) { const a = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = am; lg.gain.value = 0.5; a.gain.value = 0.5; l.connect(lg); lg.connect(a.gain); e.connect(a); a.connect(out); l.start(t0); l.stop(t0 + d + 0.05); }
+    else e.connect(out);
+    src.start(t0, Math.random() * 0.4); src.stop(t0 + d + 0.05);
+  },
+  animal(n, out, now) {
+    const V = o => this.voice(out, now, o), N = (...a) => this.hiss(out, now, ...a);
+    switch (n) {
+      // wolves: long rising-falling howl, snarl, yelp (arctic wolves a little higher)
+      case 'wolf_call': case 'awolf_call': {
+        const k = n[0] === 'a' ? 1.15 : 1;
+        V({ w: 'triangle', f0: 330 * k, fm: 620 * k, fmAt: 0.35, f1: 470 * k, d: 2.2, g: 0.22, atk: 0.25, hold: 0.7, vib: 5.5, vibD: 9, lp: 1400 });
+        V({ w: 'sine', f0: 660 * k, fm: 1240 * k, fmAt: 0.35, f1: 940 * k, d: 2.2, g: 0.05, atk: 0.3, hold: 0.7, vib: 5.5, vibD: 18 });
+        break;
+      }
+      case 'wolf_bite': case 'awolf_bite': case 'hyena_bite':
+        V({ w: 'sawtooth', f0: 120, f1: 95, d: 0.45, g: 0.3, am: 32, amD: 0.9, lp: 900 }); N(0.35, 700, 400, 0.18, 0, 'bandpass', 30); break;
+      case 'wolf_die': case 'awolf_die': case 'hyena_die':
+        V({ w: 'triangle', f0: 1100, f1: 520, d: 0.22, g: 0.22 }); V({ w: 'triangle', f0: 950, f1: 430, d: 0.3, g: 0.16, at: 0.24 }); break;
+      // bears: throaty roar, polar bears deeper
+      case 'bear_call': case 'pbear_call': case 'bear_bite': case 'pbear_bite': {
+        const deep = n[0] === 'p' ? 0.78 : 1, short = n.endsWith('bite') ? 0.45 : 1;
+        V({ w: 'sawtooth', f0: 105 * deep, fm: 125 * deep, f1: 70 * deep, d: 1.3 * short, g: 0.38, atk: 0.06, am: 27, amD: 0.7, bp: 520 * deep, q: 0.9 });
+        V({ w: 'square', f0: 52 * deep, f1: 40 * deep, d: 1.3 * short, g: 0.16, am: 27, amD: 0.6, lp: 300 });
+        N(1.2 * short, 900 * deep, 380, 0.16, 0.02, 'bandpass', 27); break;
+      }
+      case 'bear_die': case 'pbear_die': case 'tiger_die': case 'croc_die':
+        V({ w: 'sawtooth', f0: 90, f1: 45, d: 0.9, g: 0.26, am: 14, amD: 0.6, lp: 500 }); break;
+      // tiger: deep chesty roar that falls away, snarl on attack
+      case 'tiger_call':
+        V({ w: 'sawtooth', f0: 150, fm: 170, fmAt: 0.15, f1: 62, d: 1.6, g: 0.42, atk: 0.05, hold: 0.3, am: 22, amD: 0.55, bp: 650, q: 0.8 });
+        V({ w: 'sawtooth', f0: 75, f1: 38, d: 1.6, g: 0.2, atk: 0.05, hold: 0.3, lp: 260 });
+        N(1.1, 1600, 300, 0.12, 0, 'bandpass'); break;
+      case 'tiger_bite':
+        V({ w: 'sawtooth', f0: 180, f1: 110, d: 0.5, g: 0.34, am: 38, amD: 0.8, bp: 800 }); N(0.4, 2400, 900, 0.14); break;
+      // scorpion: dry clicking chitter + hiss, sharp sting, crunch on death
+      case 'scorpion_call':
+        for (let i = 0; i < 9; i++) N(0.04, 4200, 3000, 0.6, i * 0.07 + Math.random() * 0.03, 'highpass');
+        N(0.6, 3000, 5200, 0.22, 0.15, 'highpass'); break;
+      case 'scorpion_bite':
+        N(0.06, 4500, 3000, 0.7, 0, 'highpass'); N(0.06, 4000, 3000, 0.6, 0.06, 'highpass'); V({ w: 'square', f0: 1800, f1: 600, d: 0.14, g: 0.12, at: 0.05 }); break;
+      case 'scorpion_die':
+        N(0.16, 1200, 300, 0.8, 0, 'lowpass'); N(0.1, 3000, 1500, 0.5, 0.05, 'bandpass'); break;
+      // hyena: the "laugh" — quick rising whoops
+      case 'hyena_call':
+        for (let i = 0; i < 7; i++) V({ w: 'triangle', f0: 520 + i * 25, fm: 950 + i * 20, fmAt: 0.6, f1: 700, d: 0.14, g: 0.14, atk: 0.01, hold: 0.5, at: i * 0.15 });
+        break;
+      // crocodile: long throaty hiss, jaw snap
+      case 'croc_call':
+        N(1.4, 1800, 900, 0.22, 0, 'bandpass', 9); V({ w: 'sawtooth', f0: 48, f1: 40, d: 1.4, g: 0.12, am: 9, amD: 0.8, lp: 200 }); break;
+      case 'croc_bite':
+        N(0.06, 2500, 1200, 0.5, 0, 'bandpass'); V({ w: 'sine', f0: 120, f1: 45, d: 0.25, g: 0.4, atk: 0.005 }); break;
+      // boar: grunts, squeal on death
+      case 'boar_call': case 'boar_bite':
+        for (let i = 0; i < (n.endsWith('bite') ? 2 : 4); i++) V({ w: 'square', f0: 140 - i * 6, f1: 95, d: 0.16, g: 0.2, atk: 0.01, hold: 0.3, am: 40, amD: 0.7, lp: 600, at: i * 0.22 + Math.random() * 0.05 });
+        break;
+      case 'boar_die':
+        V({ w: 'sawtooth', f0: 1100, fm: 1700, fmAt: 0.3, f1: 900, d: 0.55, g: 0.4, vib: 18, vibD: 60, bp: 1800, q: 1.2 }); break;
+    }
+  },
   play(name, vol = 1) {
     if (!this.on || !this.ac || vol <= 0.03) return;
     const ac = this.ac, now = ac.currentTime;
@@ -75,6 +158,7 @@ const Snd = {
       case 'missile': noise(0.6, 'bandpass', 900, 2400, 0.3); break;
       case 'launch': noise(2.5, 'lowpass', 300, 1200, 0.8); tone(2.5, 'sawtooth', 60, 140, 0.15); break;
       case 'nuke': noise(2.4, 'lowpass', 400, 30, 1); tone(1.6, 'sine', 50, 20, 0.9); break;
+      default: if (name.startsWith('an_')) this.animal(name.slice(3), out, now);
     }
   },
 };
@@ -113,13 +197,14 @@ function toast(text, kind) {
 function spawnFx(f) {
   if (f.k === 'nuke') { R3D.fx(f); Snd.play('launch', 0.9); return; }
   if (f.k === 'fix') { if (isVisAt(f.x, f.y)) R3D.fx(f); return; }
-  if (f.k === 'bite') { if (isVisAt(f.x2, f.y2)) { R3D.fx(f); Snd.play('die', volAt(f.x2, f.y2) * 0.7); } return; }
+  if (f.k === 'bite') { if (isVisAt(f.x2, f.y2)) { R3D.fx(f); if (f.a) Snd.play('an_' + f.a + '_bite', volAt(f.x2, f.y2) * 1.1); } return; }
+  if (f.k === 'call') { Snd.play('an_' + f.a + '_call', Math.max(0.35, volAt(f.x, f.y))); return; }
   if (f.k === 'boom' || f.k === 'die' || f.k === 'sell') {
     if (!isVisAt(f.x, f.y) && !(f.s >= 4)) return;
     const vol = f.s >= 4 ? 1 : volAt(f.x, f.y);
     R3D.fx(f);
     if (f.k === 'boom') { Snd.play(f.s >= 4 ? 'nuke' : 'boom', vol); if ((f.s || 1) > 1.5 && vol > 0.5) S.shake = Math.max(S.shake, Math.min(30, f.s * 2.5 * (f.s >= 4 ? 2 : 1))); }
-    else if (f.k === 'die') Snd.play('die', vol);
+    else if (f.k === 'die') Snd.play(f.a ? 'an_' + f.a + '_die' : 'die', vol);
     else Snd.play('sell', 0.7);
     return;
   }
@@ -956,6 +1041,12 @@ function frame(ts) {
   S.miniT -= dt;
   if (S.miniT <= 0) { S.miniT = 0.25; updateMini(); }
   drawMini();
+  S.ambT = (S.ambT === undefined ? 8 : S.ambT) - dt;
+  if (S.ambT <= 0) {
+    S.ambT = 9 + Math.random() * 10;
+    const near = w.ents.filter(e => !e.dead && e.team === 2 && visibleEnt(e) && volAt(e.x, e.y) > 0.25);
+    if (near.length) { const e = near[(Math.random() * near.length) | 0]; Snd.play('an_' + e.type + '_call', volAt(e.x, e.y) * 0.8); }
+  }
   S.saveT -= dt;
   if (S.saveT <= 0) { S.saveT = 20; saveGame(); }
   S.uiT -= dt;
@@ -1139,7 +1230,7 @@ function init() {
   window.addEventListener('pagehide', () => saveGame());
   requestAnimationFrame(frame);
   setInterval(simTick, 1000 / 30);
-  if (/[?&]debug\b/.test(location.search)) window.__IF = { S, AI, startGame, centerOn };
+  if (/[?&]debug\b/.test(location.search)) window.__IF = { S, AI, startGame, centerOn, Snd };
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // let the online module load (deferred script) then refresh the buttons
   window.addEventListener('load', refreshNetUI);
