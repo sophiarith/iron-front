@@ -728,6 +728,7 @@ function buildSidebar() {
   const grid = $('grid');
   grid.innerHTML = '';
   for (const tab of Object.keys(TABS)) for (const type of TABS[tab]) {
+    if (!S.world.allowed(S.myTeam, type)) continue;
     const def = BUILDINGS[type] || UNITS[type];
     const b = document.createElement('button');
     b.className = 'bb'; b.dataset.tab = tab;
@@ -1027,9 +1028,20 @@ function startGame(opts) {
   document.body.classList.toggle('demo', S.demo);
   S.mode = opts.mode; S.myTeam = opts.myTeam; S.diff = opts.diff || S.diff;
   const save = opts.restore;
+  const mdef = opts.mission ? missionById(opts.mission) : save && save.mission ? missionById(save.mission.id) : null;
+  S.mission = null;
+  if (mdef) R3D.setAtmosphere({ tod: mdef.tod, weather: mdef.weather && S.weatherOn });
   if (save) {
     S.diff = save.diff || S.diff;
     S.world = World.restore(save.world);
+    if (mdef) S.mission = { def: mdef, st: save.mission.st };
+  } else if (mdef) {
+    S.world = new World(mdef.seed, mdef.map, { animals: mdef.animals && S.animals, noAutoWin: true, tech: [mdef.tech, null] });
+    S.world.setupMission(mdef);
+    S.world.ais = mdef.ai ? [new AI(S.world, 1, mdef.ai.level, mdef.ai)] : [];
+    const st = { done: {}, fired: {}, wave: 0, start: {} };
+    for (const t of mdef.track || []) st.start[t] = S.world.ents.filter(e => e.team === 1 && e.type === t).map(e => e.id);
+    S.mission = { def: mdef, st };
   } else {
     S.world = new World(opts.seed, opts.map, { animals: opts.animals !== false });
     S.world.ais = [];
@@ -1064,7 +1076,9 @@ function startGame(opts) {
   S.running = true;
   S.last = S.simLast = performance.now();
   if (S.demo) { S.dirT = 0; S.cam.z = 1.2; return; }
+  renderObjectives();
   if (save) { toast('Saved game restored', 'good'); return; }
+  if (S.mission) { toast(S.mission.def.name + ' — check your objectives (top left)', 'good'); return; }
   toast(S.mode === 'offline' ? 'Build a Power Plant, then a Refinery to start earning.' : 'Online match started — you are ' + (S.myTeam === 0 ? 'Blue' : 'Red') + '. Good luck!', 'good');
 }
 /* ============================================================ saving & match history */
@@ -1075,7 +1089,7 @@ function saveGame() {
   if (!S.running || S.mode !== 'offline' || S.over || !S.world || S.world.winner >= 0) return;
   let ex = ''; for (let i = 0; i < MAP_N; i++) ex += String.fromCharCode(S.explored[i]);
   lsSet(SAVE_KEY, JSON.stringify({ when: Date.now(), diff: S.diff, map: S.world.map.type, t: S.world.time, world: S.world.serialize(),
-    explored: btoa(ex), cam: { x: S.cam.x, y: S.cam.y, z: S.cam.z }, groups: S.groups }));
+    explored: btoa(ex), cam: { x: S.cam.x, y: S.cam.y, z: S.cam.z }, groups: S.groups, mission: S.mission ? { id: S.mission.def.id, st: S.mission.st } : null }));
   refreshContinue();
 }
 function loadSave() { try { return JSON.parse(lsGet(SAVE_KEY)); } catch (e) { return null; } }
@@ -1085,14 +1099,15 @@ function refreshContinue() {
   const sv = loadSave(), b = $('bContinue');
   if (!b) return;
   b.classList.toggle('hidden', !sv);
-  if (sv) b.textContent = '↻ Continue — ' + ((MAPS[sv.map] || {}).name || 'Skirmish') + ' · ' + fmtTime(sv.t || 0) + ' · ' + (sv.diff || '');
+  if (sv) b.textContent = sv.mission && missionById(sv.mission.id) ? '↻ Continue — Mission: ' + missionById(sv.mission.id).name + ' · ' + fmtTime(sv.t || 0)
+    : '↻ Continue — ' + ((MAPS[sv.map] || {}).name || 'Skirmish') + ' · ' + fmtTime(sv.t || 0) + ' · ' + (sv.diff || '');
 }
 function recordMatch(result) {
   if (!S.world || S.recorded) return;
   S.recorded = true;
   let list = []; try { list = JSON.parse(lsGet(HIST_KEY)) || []; } catch (e) { list = []; }
   const st = S.world.teams[S.myTeam].stats;
-  list.unshift({ when: Date.now(), map: S.world.map.type, diff: S.mode === 'offline' ? S.diff : 'online', mode: S.mode, result, dur: Math.round(S.world.time),
+  list.unshift({ when: Date.now(), map: S.world.map.type, diff: S.mission ? 'campaign: ' + S.mission.def.name : S.mode === 'offline' ? S.diff : 'online', mode: S.mode, result, dur: Math.round(S.world.time),
     built: st.built, killed: st.killed, lost: st.lost, harvested: st.harvested });
   lsSet(HIST_KEY, JSON.stringify(list.slice(0, 60)));
 }
@@ -1104,6 +1119,113 @@ function showHistory() {
   $('histList').innerHTML = list.map(m => `<div class="hrow"><div>${label[m.result] || m.result}<span class="dim"> · ${(MAPS[m.map] || {}).name || m.map} · ${m.diff}</span></div>
     <div class="dim">${new Date(m.when).toLocaleString()} · ${fmtTime(m.dur)} · built ${m.built} · destroyed ${m.killed} · lost ${m.lost} · $${m.harvested}</div></div>`).join('');
   showScreen('history');
+}
+/* ============================================================ campaign */
+const CAMP_KEY = 'if-campaign-v1';
+const MISSIONS = () => (window.CAMPAIGN && window.CAMPAIGN.MISSIONS) || [];
+function missionById(id) { return MISSIONS().find(m => m.id === id) || null; }
+function campProgress() { try { return JSON.parse(lsGet(CAMP_KEY)) || { done: {} }; } catch (e) { return { done: {} }; } }
+function missionUnlocked(i) { return i === 0 || !!campProgress().done[MISSIONS()[i - 1].id]; }
+const MAP_ICON = { temperate: '🌲', tropical: '🏝️', desert: '🏜️', snow: '❄️', autumn: '🍂' }, TOD_ICON = { day: '☀️', sunset: '🌅', night: '🌙' };
+function showCampaign() {
+  const P = campProgress(), list = MISSIONS();
+  const n = list.filter(m => P.done[m.id] !== undefined).length;
+  $('campProg').textContent = n + ' of ' + list.length + ' missions complete';
+  $('campList').innerHTML = list.map((m, i) => {
+    const open = missionUnlocked(i), done = P.done[m.id] !== undefined;
+    return `<button class="mrow${open ? '' : ' locked'}${done ? ' done' : ''}" data-i="${i}" ${open ? '' : 'disabled'}>
+      <span class="mnum">${done ? '✓' : open ? i + 1 : '🔒'}</span>
+      <span class="minfo"><b>${m.name}</b><span class="dim">${MAP_ICON[(MAPS[m.map] || {}).theme] || ''} ${(MAPS[m.map] || {}).name} · ${TOD_ICON[m.tod] || ''} ${m.tod}${done ? ' · best ' + fmtTime(P.done[m.id]) : ''}</span></span></button>`;
+  }).join('');
+  for (const b of document.querySelectorAll('#campList .mrow')) b.onclick = () => showBrief(MISSIONS()[+b.dataset.i]);
+  showScreen('campaign');
+}
+function showBrief(m) {
+  const i = MISSIONS().indexOf(m);
+  $('briefTitle').textContent = 'Mission ' + (i + 1) + ': ' + m.name;
+  $('briefMeta').textContent = (MAPS[m.map] || {}).name + ' · ' + m.tod + (m.weather ? ' · weather' : '');
+  $('briefText').textContent = m.brief;
+  $('briefObj').innerHTML = m.objectives.map(o => '<li>' + o.text + '</li>').join('') + (m.fail || []).map(f => '<li class="bad">Fail if: ' + f.text + '</li>').join('');
+  $('briefTips').innerHTML = (m.tips || []).map(t => '<li>' + t + '</li>').join('');
+  $('bBriefStart').onclick = () => { Snd.unlock(); startGame({ mode: 'offline', myTeam: 0, mission: m.id }); };
+  showScreen('brief');
+}
+function missionCtx() {
+  const w = S.world, st = S.mission.st;
+  const live = f => w.ents.filter(e => !e.dead && f(e));
+  return {
+    t: w.time,
+    have: (type, team = 0) => live(e => e.team === team && e.type === type).length,
+    enemyBuildings: () => live(e => e.team === 1 && e.kind === 'b').length,
+    myUnits: () => live(e => e.team === 0 && e.kind === 'u').length,
+    stolen: () => w.teams[0].stats.stolen || 0,
+    destroyedStart: type => (st.start[type] || []).every(id => { const e = w.byId.get(id); return !e || e.dead; }),
+    keepRich: amt => { w.teams[1].credits = Math.max(w.teams[1].credits, amt); },
+    reinforce: (list, msg) => {
+      const b = w.map.bases[0];
+      for (const [type, n] of list) for (let i = 0; i < n; i++) {
+        const tx = b.x + 1 + (i % 4), ty = b.y + 6 + ((i / 4) | 0), p = w.nearestPassable(tx, ty, 10, tx, ty);
+        if (p >= 0) w.addUnit(type, 0, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE);
+      }
+      toast(msg, 'good'); Snd.play('unit');
+    },
+    wave: list => {
+      const b = w.map.bases[0], hq = w.ents.find(e => !e.dead && e.team === 0 && e.type === 'hq');
+      const spots = [[b.x + 30, b.y + 4], [b.x + 4, b.y + 30], [b.x + 24, b.y + 24]], ids = [];
+      const [sx, sy] = spots[(Math.random() * spots.length) | 0];
+      for (const [type, n] of list) for (let i = 0; i < n; i++) {
+        const L = UNITS[type].move || 'land', tx = sx + (i % 5), ty = sy + ((i / 5) | 0), p = w.nearestPassable(tx, ty, 12, tx, ty, L);
+        if (p >= 0) ids.push(w.addUnit(type, 1, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE).id);
+      }
+      const tgt = hq || w.ents.find(e => !e.dead && e.team === 0);
+      if (tgt && ids.length) w.cmd(1, { t: 'amove', ids, x: tgt.x, y: tgt.y });
+    },
+  };
+}
+function missionTick() {
+  const M = S.mission;
+  if (!M || S.over || S.paused) return;
+  const c = missionCtx(), d = M.def, st = M.st;
+  (d.events || []).forEach((ev, i) => {
+    if (ev.at !== undefined && !st.fired[i] && c.t >= ev.at) { st.fired[i] = 1; ev.run(c); }
+    if (ev.every && c.t >= (st.fired[i] || 0)) { st.fired[i] = c.t + ev.every; ev.run(c); }
+  });
+  if (d.waves) {
+    const W = d.waves;
+    while (st.wave < W.count && c.t >= W.start + st.wave * W.every) {
+      st.wave++; c.wave(W.make(st.wave).filter(x => x[1] > 0));
+      toast('Enemy wave ' + st.wave + ' of ' + W.count + ' incoming!', 'bad'); Snd.play('alert');
+    }
+  }
+  d.objectives.forEach((o, i) => { if (!st.done[i] && o.done(c)) { st.done[i] = 1; toast('✓ Objective complete: ' + o.text, 'good'); Snd.play('ready'); } });
+  renderObjectives(c);
+  if (d.objectives.every((o, i) => st.done[i])) { missionOver(true); return; }
+  for (const f of d.fail || []) if (f.when(c)) { missionOver(false, f.text); return; }
+}
+function renderObjectives(c) {
+  const box = $('objpanel');
+  if (!S.mission || S.demo) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const d = S.mission.def, st = S.mission.st;
+  c = c || missionCtx();
+  const n = d.objectives.filter((o, i) => st.done[i]).length;
+  $('objHead').textContent = '🎯 ' + d.name + ' · ' + n + '/' + d.objectives.length;
+  $('objList').innerHTML = d.objectives.map((o, i) => {
+    let extra = '';
+    if (o.timer && !st.done[i]) extra = ' — ' + fmtTime(Math.max(0, o.timer - c.t)) + ' left';
+    if (o.progress && !st.done[i]) extra = ' — ' + o.progress(c);
+    return `<li class="${st.done[i] ? 'ok' : ''}">${st.done[i] ? '✓' : '○'} ${o.text}${extra}</li>`;
+  }).join('') + (d.waves ? `<li class="dim">Waves: ${st.wave} / ${d.waves.count}</li>` : '');
+}
+function missionOver(win, reason) {
+  const d = S.mission.def, t = S.world.time;
+  if (win) {
+    const P = campProgress();
+    P.done[d.id] = P.done[d.id] === undefined ? t : Math.min(P.done[d.id], t);
+    lsSet(CAMP_KEY, JSON.stringify(P));
+  }
+  S.world.winner = win ? 0 : 1;
+  showOver(win ? 'Mission complete!' : 'Mission failed', win ? d.name + ' — completed in ' + fmtTime(t) : reason, win);
 }
 function stopGame() {
   saveGame();
@@ -1125,7 +1247,13 @@ function showOver(title, sub, win) {
   $('overTitle').className = win === true ? 'good' : win === false ? 'bad' : '';
   $('overSub').textContent = sub;
   $('overStats').innerHTML = `<div><b>${st.built}</b><span>built</span></div><div><b>${st.killed}</b><span>destroyed</span></div><div><b>${st.lost}</b><span>lost</span></div><div><b>$${st.harvested}</b><span>harvested</span></div>`;
-  $('bAgain').classList.toggle('hidden', S.mode !== 'offline');
+  $('bAgain').classList.toggle('hidden', S.mode !== 'offline' || !!S.mission);
+  const mi = S.mission ? MISSIONS().indexOf(S.mission.def) : -1, next = mi >= 0 && win === true ? MISSIONS()[mi + 1] : null;
+  $('bNextMission').classList.toggle('hidden', !next);
+  if (next) $('bNextMission').onclick = () => showBrief(next);
+  $('bRetry').classList.toggle('hidden', !S.mission);
+  if (S.mission) { const id = S.mission.def.id; $('bRetry').onclick = () => startGame({ mode: 'offline', myTeam: 0, mission: id }); }
+  $('bCampaignBack').classList.toggle('hidden', !S.mission);
   showScreen('over');
   Snd.play(win ? 'ready' : 'alert');
 }
@@ -1193,6 +1321,8 @@ function frame(ts) {
     const near = w.ents.filter(e => !e.dead && e.team === 2 && visibleEnt(e) && volAt(e.x, e.y) > 0.25);
     if (near.length) { const e = near[(Math.random() * near.length) | 0]; Snd.play('an_' + e.type + '_call', volAt(e.x, e.y) * 0.8); }
   }
+  S.missT = (S.missT || 0) - dt;
+  if (S.missT <= 0 && S.mission) { S.missT = 0.5; missionTick(); }
   S.saveT -= dt;
   if (S.saveT <= 0) { S.saveT = 20; saveGame(); }
   S.uiT -= dt;
@@ -1328,6 +1458,11 @@ function setupMenus() {
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   $('bHelp').onclick = () => showScreen('help');
   $('bHistory').onclick = () => showHistory();
+  $('bCampaign').onclick = () => { Snd.unlock(); showCampaign(); };
+  $('bCampBack').onclick = () => showScreen('menu');
+  $('bBriefBack').onclick = () => showCampaign();
+  $('bCampaignBack').onclick = () => { stopGame(); showCampaign(); };
+  $('objHead').onclick = () => $('objpanel').classList.toggle('closed');
   $('bHistBack').onclick = () => showScreen('menu');
   $('bHistClear').onclick = () => { if (confirm('Clear all match history?')) { try { localStorage.removeItem(HIST_KEY); } catch (e) { /* ignore */ } showHistory(); } };
   $('bContinue').onclick = () => {

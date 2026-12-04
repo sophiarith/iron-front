@@ -336,6 +336,43 @@ class World {
     this._closed = new Uint32Array(MAP_N); this._gen = 0;
   }
 
+  allowed(team, type) { const t = this.opts.tech && this.opts.tech[team]; return !t || t.includes(type); }
+
+  // Campaign setup: buildings/units placed relative to each base (mirrored for the enemy).
+  placeNear(team, type, tx, ty) {
+    for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const x = tx + dx, y = ty + dy, d = BUILDINGS[type];
+      if (x < 1 || y < 1 || x + d.w > MAP_W - 1 || y + d.h > MAP_H - 1) continue;
+      let ok = true;
+      for (let yy = y - 1; yy < y + d.h + 1 && ok; yy++) for (let xx = x - 1; xx < x + d.w + 1; xx++) {
+        const i = yy * MAP_W + xx, inside = xx >= x && xx < x + d.w && yy >= y && yy < y + d.h, t = this.map.terrain[i];
+        if (this.bmap[i] || (inside && ((t !== GRASS && t !== SAND) || this.map.ore[i] > 0))) { ok = false; break; }
+      }
+      if (ok && d.water) { ok = false; for (let yy = y - 1; yy <= y + d.h && !ok; yy++) for (let xx = x - 1; xx <= x + d.w; xx++) if (this.map.terrain[yy * MAP_W + xx] === WATER) { ok = true; break; } }
+      if (ok) return this.addBuilding(type, team, x, y);
+    }
+    return null;
+  }
+  setupMission(spec) {
+    for (const t of [0, 1]) {
+      const side = t === 0 ? spec.player : spec.enemy, b = this.map.bases[t], sg = t === 0 ? 1 : -1;
+      const T = this.teams[t];
+      T.credits = side.credits || 0;
+      for (const [type, dx, dy] of side.buildings || []) {
+        const d = BUILDINGS[type];
+        if (type === 'hq') { this.addBuilding('hq', t, b.x, b.y); continue; }
+        this.placeNear(t, type, Math.round(b.x + 1.5 + sg * dx - d.w / 2), Math.round(b.y + 1.5 + sg * dy - d.h / 2));
+      }
+      for (const [type, n, dx = 4, dy = 4] of side.units || []) for (let i = 0; i < n; i++) {
+        const tx = Math.round(b.x + 1.5 + sg * (dx + (i % 4) * 1.2)), ty = Math.round(b.y + 1.5 + sg * (dy + Math.floor(i / 4) * 1.2));
+        const L = UNITS[type].move || 'land', p = this.nearestPassable(tx, ty, 10, tx, ty, L);
+        if (p >= 0) { const u = this.addUnit(type, t, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE); u.a = u.ta = t === 0 ? 0.8 : -2.3; }
+      }
+    }
+    this.recalc();
+  }
+
   setupStart(credits) {
     const start = ['rifle', 'rifle', 'rifle', 'rocket', 'tank'];
     const offs = [[4, 0.5], [4, 1.5], [0.5, 4], [1.5, 4], [3.5, 3.5]];
@@ -715,7 +752,7 @@ class World {
         break;
       case 'build': {
         const d = BUILDINGS[c.type];
-        if (!d || d.buildable === false || T.bprod || !T.has.hq || !this.reqMet(team, d.req)) return;
+        if (!d || d.buildable === false || T.bprod || !T.has.hq || !this.reqMet(team, d.req) || !this.allowed(team, c.type)) return;
         if (T.credits < d.cost) { this.note(team, 'Insufficient funds', 'error'); return; }
         T.credits -= d.cost; T.bprod = { type: c.type, prog: 0, ready: false };
         break;
@@ -731,7 +768,7 @@ class World {
         break;
       case 'train': {
         const d = UNITS[c.type];
-        if (!d) return;
+        if (!d || !d.from || !this.allowed(team, c.type)) return;
         const q = T.queues[d.cat];
         if (q.items.length >= 10 || !T.has[d.from]) return;
         if (T.credits < d.cost) { this.note(team, 'Insufficient funds', 'error'); return; }
@@ -968,7 +1005,7 @@ class World {
     this.fxOut.push({ k: 'infil', x: b.x | 0, y: b.y | 0, a: d.infil });
     if (d.infil === 'thief') {
       const take = Math.min(4000, Math.floor(foe.credits * THIEF_TARGETS[b.type]));
-      foe.credits -= take; me.credits += take;
+      foe.credits -= take; me.credits += take; me.stats.stolen = (me.stats.stolen || 0) + take;
       this.note(u.team, 'Thief stole $' + take + ' from the enemy ' + bn + '!', 'ready');
       this.note(b.team, 'A thief stole $' + take + ' from your ' + bn + '!', 'alert');
       return;
@@ -1332,7 +1369,7 @@ class World {
       this.ents = this.ents.filter(e => { if (e.dead) { this.byId.delete(e.id); return false; } return true; });
     }
     this.winT -= dt;
-    if (this.winT <= 0 && this.winner < 0) {
+    if (this.winT <= 0 && this.winner < 0 && !this.opts.noAutoWin) {
       this.winT = 1;
       const alive = [0, 1].map(t => this.ents.some(e => e.team === t && e.kind === 'b'));
       if (!alive[0] && !alive[1]) this.winner = 2;
@@ -1347,7 +1384,7 @@ class World {
       v: 1, seed: this.seed, type: this.map.type, opts: this.opts, time: this.time, nextId: this.nextId,
       ents: this.ents.filter(e => !e.dead), teams: this.teams, pending: this.pending, ore: Array.from(this.map.ore),
       oreT: this.oreT, recalcT: this.recalcT, winT: this.winT, winner: this.winner, animalT: this.animalT, repairT: this.repairT || 0,
-      ais: this.ais.map(a => ({ team: a.team, level: a.level, t: a.t, wave: a.wave, attackers: [...a.attackers], placeFail: a.placeFail, noWater: a.noWater, want: a.want })),
+      ais: this.ais.map(a => ({ team: a.team, level: a.level, o: a.o, t: a.t, wave: a.wave, attackers: [...a.attackers], placeFail: a.placeFail, noWater: a.noWater, want: a.want })),
     };
   }
 
@@ -1362,7 +1399,7 @@ class World {
     for (const e of w.ents) if (e.kind === 'b') for (let y = e.ty; y < e.ty + e.h; y++) for (let x = e.tx; x < e.tx + e.w; x++) w.bmap[y * MAP_W + x] = e.id;
     w.recalc();
     w.ais = (d.ais || []).map(a => {
-      const ai = new AI(w, a.team, a.level);
+      const ai = new AI(w, a.team, a.level, a.o);
       Object.assign(ai, { t: a.t, wave: a.wave, attackers: new Set(a.attackers), placeFail: a.placeFail, noWater: a.noWater || 0, want: a.want || {} });
       return ai;
     });
@@ -1399,8 +1436,9 @@ const AI_LEVELS = {
 };
 
 class AI {
-  constructor(world, team, level) {
+  constructor(world, team, level, o) {
     this.w = world; this.team = team; this.level = AI_LEVELS[level] ? level : 'normal';
+    this.o = o || {};
     this.D = AI_LEVELS[this.level];
     const T = world.teams[team];
     T.incomeMult = this.D.inc; T.buildMult = this.D.build; T.autoRep = !!this.D.repair;
@@ -1410,6 +1448,8 @@ class AI {
       'power', 'navalyard', 'turret', 'power', 'sam', 'pillbox', 'power', 'silo'];
     this.noWater = 0;
     this.want = {}; // remembered unit choice per queue, so pricey units are saved for
+    if (this.o.air) this.order = ['power', 'refinery', 'barracks', 'power', 'factory', 'airfield', 'power', 'sam', 'airfield', 'power', 'refinery', 'turret', 'pillbox', 'power'];
+    if (this.o.order) this.order = this.o.order;
   }
 
   update(dt) {
@@ -1461,6 +1501,7 @@ class AI {
       }
     }
 
+    if (this.o.air && T.has.factory && T.queues.veh.items.length === 0 && Math.random() < 0.6) this.want.veh = this.want.veh || 'jeep';
     for (const [cat, a, b, pa] of [['air', 'heli', 'jet', 0.55], ['sea', 'gunboat', 'destroyer', 0.55]]) {
       const q = T.queues[cat];
       if (!T.has[cat === 'air' ? 'airfield' : 'navalyard'] || q.items.length) continue;
@@ -1501,7 +1542,7 @@ class AI {
       if (def.length) w.cmd(me, { t: 'amove', ids: def.map(u => u.id), x: hurt.x, y: hurt.y });
     }
     const idle = army.filter(u => !this.attackers.has(u.id) && !u.target && u.order.t === 'idle');
-    if (w.time > this.D.first && idle.length >= this.wave) {
+    if (w.time > Math.max(this.D.first, this.o.attackAfter || 0) && !this.o.passive && idle.length >= this.wave) {
       const tgt = this.pickTarget(enemy, idle[0]);
       idle.forEach(u => this.attackers.add(u.id));
       w.cmd(me, { t: 'amove', ids: idle.map(u => u.id), x: tgt.x, y: tgt.y });
