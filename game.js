@@ -7,7 +7,10 @@ const TEAM_COL = ['#3d8bff', '#ff4d3d'], TEAM_DARK = ['#1d4c99', '#992a1f'];
 const STEP = 1 / 30, ZMIN = 0.45, ZMAX = 3;
 const NET_PREFIX = 'ironfront-rts-v1-';
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
-const TABS = { base: ['power', 'barracks', 'refinery', 'factory', 'pillbox', 'turret'], inf: ['rifle', 'rocket'], veh: ['jeep', 'tank', 'heavy', 'harvester'] };
+const TABS = {
+  base: ['power', 'barracks', 'refinery', 'factory', 'pillbox', 'turret', 'sam', 'airfield', 'navalyard', 'silo'],
+  inf: ['rifle', 'rocket'], veh: ['jeep', 'tank', 'heavy', 'mlauncher', 'harvester'], air: ['heli', 'jet'], sea: ['gunboat', 'destroyer'],
+};
 
 const S = {
   world: null, mode: null, myTeam: 0, diff: 'normal', running: false, paused: false, over: false,
@@ -69,6 +72,9 @@ const Snd = {
       case 'sell': tone(0.08, 'triangle', 880, 0, 0.12); tone(0.1, 'triangle', 1320, 0, 0.12, 0.07); break;
       case 'error': tone(0.15, 'square', 180, 0, 0.07); break;
       case 'place': noise(0.2, 'lowpass', 500, 100, 0.5); tone(0.15, 'sine', 200, 80, 0.3); break;
+      case 'missile': noise(0.6, 'bandpass', 900, 2400, 0.3); break;
+      case 'launch': noise(2.5, 'lowpass', 300, 1200, 0.8); tone(2.5, 'sawtooth', 60, 140, 0.15); break;
+      case 'nuke': noise(2.4, 'lowpass', 400, 30, 1); tone(1.6, 'sine', 50, 20, 0.9); break;
     }
   },
 };
@@ -105,18 +111,19 @@ function toast(text, kind) {
 }
 /* ============================================================ effects (drawn in 3D by render3d.js) */
 function spawnFx(f) {
+  if (f.k === 'nuke') { R3D.fx(f); Snd.play('launch', 0.9); return; }
   if (f.k === 'boom' || f.k === 'die' || f.k === 'sell') {
-    if (!isVisAt(f.x, f.y)) return;
-    const vol = volAt(f.x, f.y);
+    if (!isVisAt(f.x, f.y) && !(f.s >= 4)) return;
+    const vol = f.s >= 4 ? 1 : volAt(f.x, f.y);
     R3D.fx(f);
-    if (f.k === 'boom') { Snd.play('boom', vol); if ((f.s || 1) > 1.5 && vol > 0.5) S.shake = Math.max(S.shake, f.s * 2.5); }
+    if (f.k === 'boom') { Snd.play(f.s >= 4 ? 'nuke' : 'boom', vol); if ((f.s || 1) > 1.5 && vol > 0.5) S.shake = Math.max(S.shake, Math.min(30, f.s * 2.5 * (f.s >= 4 ? 2 : 1))); }
     else if (f.k === 'die') Snd.play('die', vol);
     else Snd.play('sell', 0.7);
     return;
   }
   if (!isVisAt(f.x2, f.y2) && !isVisAt(f.x1, f.y1)) return;
   R3D.fx(f);
-  Snd.play(f.k === 'bullet' ? 'shot' : f.k === 'shell' ? 'cannon' : 'rocket', volAt(f.x2, f.y2));
+  Snd.play(f.k === 'bullet' ? 'shot' : f.k === 'shell' ? 'cannon' : f.k === 'missile' ? 'missile' : 'rocket', volAt(f.x2, f.y2));
 }
 function marker(x, y, c) { R3D.marker(x, y, c); }
 
@@ -144,7 +151,7 @@ function updateFog() {
   else S.world.computeVis(S.myTeam, S.vis, S.explored);
   R3D.setFog(S.vis, S.explored, S.over);
 }
-function unitTop(e) { return R3D.heightAt(e.x, e.y) + (R3D.UH[e.type] || 12) * (e.type === 'heavy' ? 1.18 : 1); }
+function unitTop(e) { return R3D.baseY(e) + (R3D.UH[e.type] || 12) * (e.type === 'heavy' ? 1.18 : 1); }
 
 function render(dt) {
   R3D.render(dt);
@@ -233,7 +240,7 @@ function pick(sx, sy) {
   const slop = IS_TOUCH ? 16 : 6;
   for (const e of S.world.ents) {
     if (e.dead || e.kind !== 'u' || !visibleEnt(e)) continue;
-    const p = R3D.toScreen(e.x, e.y, (R3D.heightAt(e.x, e.y) + unitTop(e)) / 2);
+    const p = R3D.toScreen(e.x, e.y, (R3D.baseY(e) + unitTop(e)) / 2);
     const d = Math.hypot(p.x - sx, p.y - sy);
     if (d < e.r * 1.15 * S.cam.z + slop && d < bd) { bd = d; best = e; }
   }
@@ -246,7 +253,7 @@ function pick(sx, sy) {
   return null;
 }
 function onScreen(e, x0 = 0, y0 = 0, x1 = VW, y1 = VH) {
-  const p = R3D.toScreen(e.x, e.y, R3D.heightAt(e.x, e.y) + 4);
+  const p = R3D.toScreen(e.x, e.y, R3D.baseY(e) + 4);
   return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
 }
 function selUnits() {
@@ -280,6 +287,12 @@ function command(hit, x, y) {
 let lastTap = { t: 0, x: 0, y: 0 };
 function tap(sx, sy, btn, shift) {
   const w = screenToWorld(sx, sy);
+  if (S.nukeMode) {
+    S.nukeMode = false;
+    if (btn === 2) return;
+    issue({ t: 'nuke', x: w.x, y: w.y }); marker(w.x, w.y, '#ff3020');
+    return;
+  }
   if (S.placing) {
     if (btn === 2) { cancelPlacing(); return; }
     S.ghost = { x: w.x, y: w.y };
@@ -423,8 +436,9 @@ function setupInput() {
     if (!S.running || (e.target && e.target.tagName === 'INPUT')) return;
     S.keys[e.key] = true;
     const k = e.key.toLowerCase();
+    if (k === 'n') armNuke();
     if (k === 'escape') {
-      if (S.placing) cancelPlacing(); else if (S.amove) S.amove = false; else if (S.sel.size) S.sel.clear(); else togglePause();
+      if (S.nukeMode) S.nukeMode = false; else if (S.placing) cancelPlacing(); else if (S.amove) S.amove = false; else if (S.sel.size) S.sel.clear(); else togglePause();
     } else if (k === 'a' && !e.ctrlKey && !e.metaKey) { if (selUnits().length) S.amove = true; }
     else if (k === 's') { const ids = selUnits().map(u => u.id); if (ids.length) issue({ t: 'stop', ids }); }
     else if (k === 'h' || k === ' ') { e.preventDefault(); centerOnBase(); }
@@ -558,7 +572,21 @@ function updateSidebar() {
   for (const tb of document.querySelectorAll('#tabs button')) tb.classList.toggle('alert', !!tabsReady[tb.dataset.tab]);
   updateSelInfo();
   $('bAmove').classList.toggle('on', S.amove);
+  const nb = $('bNuke');
+  nb.classList.toggle('hidden', !T.has.silo);
+  if (T.has.silo) {
+    const ready = T.silo >= 1;
+    $('nukeLbl').textContent = ready ? (S.nukeMode ? 'Target!' : 'Launch') : Math.floor(T.silo * 100) + '%';
+    nb.classList.toggle('ready', ready); nb.classList.toggle('on', !!S.nukeMode);
+  }
   $('bBox').classList.toggle('on', S.boxMode);
+}
+function armNuke() {
+  const T = myT();
+  if (!T.has.silo) return;
+  if (T.silo < 1) { toast('Missile charging: ' + Math.floor(T.silo * 100) + '%'); return; }
+  S.nukeMode = !S.nukeMode; S.placing = null; S.amove = false;
+  if (S.nukeMode) { toast(IS_TOUCH ? 'Tap where the missile should strike' : 'Click where the missile should strike', 'bad'); Snd.play('alert'); }
 }
 function updateSelInfo() {
   const w = S.world, items = [];
@@ -656,7 +684,7 @@ function onNetClose() {
     showOver('Connection lost', 'The host left the game.', null);
   }
 }
-function teamState(T) { return { c: Math.floor(T.credits), pp: T.powerProd, pu: T.powerUse, b: T.bprod, q: T.queues }; }
+function teamState(T) { return { c: Math.floor(T.credits), pp: T.powerProd, pu: T.powerUse, b: T.bprod, q: T.queues, s: T.silo }; }
 function sendSnap() {
   const w = S.world, e = [];
   for (const x of w.ents) {
@@ -686,7 +714,7 @@ function applySnap(m) {
         bChanged = true;
       } else {
         const d = UNITS[type];
-        e = { id, kind: 'u', type, team, x, y, nx: x, ny: y, a: an / 100, ta: ta / 100, na: an / 100, nta: ta / 100, hp, maxHp: d.hp, r: d.r, cargo: ex };
+        e = { id, kind: 'u', type, team, x, y, nx: x, ny: y, a: an / 100, ta: ta / 100, na: an / 100, nta: ta / 100, hp, maxHp: d.hp, r: d.r, cargo: ex, L: d.move || 'land' };
       }
       w.byId.set(id, e); w.ents.push(e);
     }
@@ -705,7 +733,7 @@ function applySnap(m) {
   }
   w.recalc();
   const T = w.teams[1];
-  T.credits = m.tm.c; T.powerProd = m.tm.pp; T.powerUse = m.tm.pu; T.bprod = m.tm.b; T.queues = m.tm.q;
+  T.credits = m.tm.c; T.powerProd = m.tm.pp; T.powerUse = m.tm.pu; T.bprod = m.tm.b; T.queues = m.tm.q; T.silo = m.tm.s || 0;
   for (let k = 0; k < m.ore.length; k += 2) w.map.ore[m.ore[k]] = m.ore[k + 1];
   for (const f of m.fx) spawnFx(f);
   for (const n of m.n) showNote(n);
@@ -738,7 +766,7 @@ function startGame(opts) {
   if (S.mode !== 'client') S.world.setupStart(4000);
   if (S.mode === 'offline') S.world.ais.push(new AI(S.world, 1, S.diff));
   S.sel.clear(); S.groups = {}; S.netFx = []; S.netNotes = [];
-  S.vis.fill(0); S.explored.fill(0); S.placing = null; S.amove = false; S.over = false; S.paused = false;
+  S.vis.fill(0); S.explored.fill(0); S.placing = null; S.amove = false; S.nukeMode = false; S.over = false; S.paused = false;
   S.firstSnap = false; S.acc = 0; S.selKey = ''; S.box = null;
   R3D.setWorld(S.world);
   $('placebar').classList.add('hidden');
@@ -826,7 +854,7 @@ function frame(ts) {
   if (S.mouse && S.mouseIn && !IS_TOUCH) {
     const h = pick(S.mouse.x, S.mouse.y);
     S.hoverId = h ? h.id : 0;
-    view.style.cursor = S.placing ? 'copy' : S.amove ? 'crosshair' : h && h.team !== S.myTeam && selUnits().length ? 'crosshair' : h && h.team === S.myTeam ? 'pointer' : 'default';
+    view.style.cursor = S.placing ? 'copy' : S.amove || S.nukeMode ? 'crosshair' : h && h.team !== S.myTeam && selUnits().length ? 'crosshair' : h && h.team === S.myTeam ? 'pointer' : 'default';
   }
   render(dt);
   S.miniT -= dt;
@@ -898,7 +926,8 @@ function setupMenus() {
   $('bStop').onclick = () => { const ids = selUnits().map(u => u.id); if (ids.length) { issue({ t: 'stop', ids }); Snd.play('ack'); } };
   $('bArmy').onclick = () => selectArmy();
   $('bBase').onclick = () => centerOnBase();
-  $('bDesel').onclick = () => { S.sel.clear(); S.amove = false; };
+  $('bDesel').onclick = () => { S.sel.clear(); S.amove = false; S.nukeMode = false; };
+  $('bNuke').onclick = () => { Snd.unlock(); armNuke(); };
   $('bPlaceCancel').onclick = () => cancelPlacing();
   $('bPlaceOk').onclick = () => tryPlace();
   if (!IS_TOUCH) { $('bBox').classList.add('hidden'); $('bPlaceOk').classList.add('hidden'); }

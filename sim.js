@@ -18,7 +18,13 @@ const BUILDINGS = {
   factory:  { name: 'War Factory',  w: 3, h: 3, cost: 1600, power: -40, hp: 1200, time: 12, req: ['refinery'], sight: 5 },
   pillbox:  { name: 'Pillbox',      w: 1, h: 1, cost: 400,  power: -10, hp: 450,  time: 5,  req: ['barracks'], sight: 7, weapon: 'mg' },
   turret:   { name: 'Gun Turret',   w: 1, h: 1, cost: 700,  power: -25, hp: 600,  time: 8,  req: ['factory'],  sight: 8, weapon: 'tcannon' },
+  sam:      { name: 'SAM Site',     w: 1, h: 1, cost: 750,  power: -25, hp: 500,  time: 8,  req: ['factory'],  sight: 10, weapon: 'sam' },
+  airfield: { name: 'Airfield',     w: 3, h: 3, cost: 1500, power: -40, hp: 1000, time: 12, req: ['factory'],  sight: 6 },
+  navalyard:{ name: 'Naval Yard',   w: 3, h: 3, cost: 1200, power: -30, hp: 1000, time: 12, req: ['factory'],  sight: 6, water: true, near: 9 },
+  silo:     { name: 'Missile Silo', w: 2, h: 2, cost: 2500, power: -60, hp: 1000, time: 16, req: ['airfield'], sight: 5 },
 };
+const SILO_TIME = 150;       // seconds to charge the silo missile
+const NUKE_R = 3.6, NUKE_DMG = 700;
 
 const UNITS = {
   rifle:     { name: 'Rifleman',       cost: 100,  hp: 50,  speed: 36, armor: 'inf',   weapon: 'rifle',   sight: 6,   time: 4,  from: 'barracks', r: 5,  cat: 'inf' },
@@ -27,23 +33,43 @@ const UNITS = {
   tank:      { name: 'Battle Tank',    cost: 850,  hp: 380, speed: 56, armor: 'heavy', weapon: 'cannon',  sight: 6,   time: 9,  from: 'factory',  r: 12, cat: 'veh', turn: 4 },
   heavy:     { name: 'Siege Tank',     cost: 1400, hp: 700, speed: 38, armor: 'heavy', weapon: 'hcannon', sight: 6.5, time: 13, from: 'factory',  r: 14, cat: 'veh', turn: 2.6 },
   harvester: { name: 'Harvester',      cost: 1100, hp: 650, speed: 44, armor: 'heavy', weapon: null,      sight: 4,   time: 10, from: 'factory',  r: 13, cat: 'veh', turn: 3 },
+  mlauncher: { name: 'Missile Launcher', cost: 1200, hp: 220, speed: 46, armor: 'light', weapon: 'ssm',    sight: 7,   time: 10, from: 'factory',  r: 13, cat: 'veh', turn: 3 },
+  heli:      { name: 'Attack Helicopter', cost: 1200, hp: 260, speed: 84, armor: 'air', weapon: 'hmiss',   sight: 7,   time: 10, from: 'airfield', r: 12, cat: 'air', move: 'air', turn: 4 },
+  jet:       { name: 'Strike Jet',     cost: 1600, hp: 220, speed: 175, armor: 'air', weapon: 'jmiss',    sight: 8,   time: 12, from: 'airfield', r: 12, cat: 'air', move: 'air', fly: true, turn: 2.4 },
+  gunboat:   { name: 'Gunboat',        cost: 700,  hp: 380, speed: 72, armor: 'ship', weapon: 'boatgun',  sight: 7,   time: 8,  from: 'navalyard', r: 13, cat: 'sea', move: 'sea', turn: 3 },
+  destroyer: { name: 'Missile Destroyer', cost: 1800, hp: 950, speed: 44, armor: 'ship', weapon: 'shipmiss', sight: 8, time: 14, from: 'navalyard', r: 18, cat: 'sea', move: 'sea', turn: 1.6 },
 };
+const QUEUE_FROM = { inf: 'barracks', veh: 'factory', air: 'airfield', sea: 'navalyard' };
 
+// aa: can hit aircraft; ag: false = cannot hit ground or sea targets
 const WEAPONS = {
-  rifle:   { dmg: 9,  range: 4.5, cd: 0.9, type: 'bullet' },
-  mg:      { dmg: 8,  range: 5.5, cd: 0.3, type: 'bullet' },
-  jeepgun: { dmg: 7,  range: 5,   cd: 0.3, type: 'bullet' },
-  rocket:  { dmg: 42, range: 6,   cd: 2.2, type: 'rocket', flight: 0.4 },
+  rifle:   { dmg: 9,  range: 4.5, cd: 0.9, type: 'bullet', aa: true },
+  mg:      { dmg: 8,  range: 5.5, cd: 0.3, type: 'bullet', aa: true },
+  jeepgun: { dmg: 7,  range: 5,   cd: 0.3, type: 'bullet', aa: true },
+  rocket:  { dmg: 42, range: 6,   cd: 2.2, type: 'rocket', flight: 0.4, aa: true },
+  boatgun: { dmg: 9,  range: 6,   cd: 0.3, type: 'bullet', aa: true },
+  hmiss:   { dmg: 30, range: 5,   cd: 1.1, type: 'missile', flight: 0.35 },
+  jmiss:   { dmg: 55, range: 5.5, cd: 1.8, type: 'missile', flight: 0.35, aa: true },
+  shipmiss:{ dmg: 70, range: 9,   cd: 3.5, type: 'missile', flight: 0.9 },
+  ssm:     { dmg: 80, range: 9.5, cd: 4.5, type: 'missile', flight: 1.0 },
+  sam:     { dmg: 70, range: 9,   cd: 1.6, type: 'missile', flight: 0.5, aa: true, ag: false },
   cannon:  { dmg: 32, range: 5,   cd: 1.4, type: 'shell',  flight: 0.12 },
   hcannon: { dmg: 58, range: 5.5, cd: 1.8, type: 'shell',  flight: 0.12 },
   tcannon: { dmg: 40, range: 6.5, cd: 1.5, type: 'shell',  flight: 0.12 },
 };
 
 const ARMOR = {
-  bullet: { inf: 1,    light: 0.5, heavy: 0.2, bldg: 0.25 },
-  rocket: { inf: 0.35, light: 1,   heavy: 1,   bldg: 0.75 },
-  shell:  { inf: 0.45, light: 1,   heavy: 0.8, bldg: 1 },
+  bullet:  { inf: 1,    light: 0.5, heavy: 0.2,  bldg: 0.25, air: 0.45, ship: 0.3 },
+  rocket:  { inf: 0.35, light: 1,   heavy: 1,    bldg: 0.75, air: 1.1,  ship: 0.9 },
+  shell:   { inf: 0.45, light: 1,   heavy: 0.8,  bldg: 1,    air: 0,    ship: 0.85 },
+  missile: { inf: 0.5,  light: 1,   heavy: 0.95, bldg: 0.8,  air: 1.1,  ship: 1 },
 };
+const layerOf = type => (UNITS[type] && UNITS[type].move) || 'land';
+function canHit(W, e) {
+  if (!W) return false;
+  if (e.kind === 'u' && UNITS[e.type].move === 'air') return !!W.aa;
+  return W.ag !== false;
+}
 
 const TYPE_LIST = Object.keys(BUILDINGS).concat(Object.keys(UNITS));
 const TYPE_IDX = {}; TYPE_LIST.forEach((t, i) => { TYPE_IDX[t] = i; });
@@ -83,7 +109,7 @@ function genMap(seed) {
 function tryGenMap(seed) {
   const R = mulberry32(seed);
   const W = MAP_W, H = MAP_H;
-  const terrain = new Uint8Array(MAP_N), ore = new Uint16Array(MAP_N), deco = new Uint8Array(MAP_N);
+  const terrain = new Uint8Array(MAP_N), ore = new Uint16Array(MAP_N), deco = new Uint8Array(MAP_N), fordM = new Uint8Array(MAP_N);
   const c = (W - 1) / 2;
   const bases = [{ x: 8, y: 8 }, { x: W - 11, y: H - 11 }];
   const bc = [[9.5, 9.5], [W - 10.5, H - 10.5]];
@@ -104,8 +130,18 @@ function tryGenMap(seed) {
     const au = Math.abs(u);
     const ford = au < 2.6 || Math.abs(au - 20) < 2.6;
     const i = y * W + x;
-    if (dv < 1.9) terrain[i] = ford ? SAND : WATER;
+    if (dv < 1.9) { terrain[i] = ford ? SAND : WATER; if (ford) fordM[i] = 1; }
     else if (dv < 2.9) terrain[i] = SAND;
+  }
+  // A canal from near each base to the river so ships can reach the enemy.
+  const segD = (x, y, ax, ay, bx, by) => {
+    const vx = bx - ax, vy = by - ay, t = clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1);
+    return Math.hypot(x - ax - vx * t, y - ay - vy * t);
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = segD(x, y, 15, 21, 33, 46.5) + (R() - 0.5) * 0.3;
+    if (d < 1.35) setT(x, y, WATER);
+    else if (d < 2.3 && getT(x, y) !== WATER) setT(x, y, SAND);
   }
   // Lakes
   for (let k = 0; k < 4; k++) {
@@ -128,7 +164,7 @@ function tryGenMap(seed) {
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
       const x = Math.round(cx + dx), y = Math.round(cy + dy);
       if (!inb(x, y)) continue;
-      if (Math.hypot(x - cx, y - cy) < r && R() < 0.85 && getT(x, y) !== WATER) setT(x, y, ROCK);
+      if (Math.hypot(x - cx, y - cy) < r && R() < 0.85 && getT(x, y) !== WATER && !fordM[y * W + x]) setT(x, y, ROCK);
     }
   }
   // Clear base areas
@@ -178,13 +214,32 @@ function tryGenMap(seed) {
     if (pass(i) && !reach[i]) terrain[i] = ROCK;
     if (!pass(i)) ore[i] = 0;
   }
-  return { W, H, terrain, ore, oreMax: ore.slice(), deco, bases };
+  const navy = new Uint8Array(MAP_N);
+  for (let i = 0; i < MAP_N; i++) navy[i] = terrain[i] === WATER || (fordM[i] && terrain[i] === SAND) ? 1 : 0;
+  // ships from base 0 must be able to reach base 1's canal
+  const sr = new Uint8Array(MAP_N), sq = new Int32Array(MAP_N);
+  let h2 = 0, t2 = 0;
+  const c0 = 22 * W + 16, c1 = (H - 1 - 22) * W + (W - 1 - 16);
+  if (!navy[c0] || !navy[c1]) return null;
+  sr[c0] = 1; sq[t2++] = c0;
+  while (h2 < t2) {
+    const i = sq[h2++], x = i % W, y = (i / W) | 0;
+    for (let k = 0; k < 4; k++) {
+      const nx = x + DX[k], ny = y + DY[k];
+      if (!inb(nx, ny)) continue;
+      const j = ny * W + nx;
+      if (!sr[j] && navy[j]) { sr[j] = 1; sq[t2++] = j; }
+    }
+  }
+  if (!sr[c1]) return null;
+  return { W, H, terrain, ore, oreMax: ore.slice(), deco, bases, navy };
 }
 
 function newTeam(id) {
   return {
     id, credits: 0, powerProd: 0, powerUse: 0, has: {}, bprod: null, rr: 0,
-    queues: { inf: { items: [], prog: 0 }, veh: { items: [], prog: 0 } },
+    queues: { inf: { items: [], prog: 0 }, veh: { items: [], prog: 0 }, air: { items: [], prog: 0 }, sea: { items: [], prog: 0 } },
+    silo: 0,
     incomeMult: 1, buildMult: 1, alertT: -99,
     stats: { built: 0, lost: 0, killed: 0, harvested: 0 },
   };
@@ -221,22 +276,26 @@ class World {
   note(team, text, snd) { this.notes.push({ team, text, snd }); }
 
   // ---- tiles / passability
-  passableT(x, y) {
+  // L = movement layer: 'land' (default), 'sea' (water + fords) or 'air' (anywhere)
+  passableT(x, y, L) {
     if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
-    const i = y * MAP_W + x, t = this.map.terrain[i];
+    if (L === 'air') return true;
+    const i = y * MAP_W + x;
+    if (L === 'sea') return this.map.navy[i] === 1;
+    const t = this.map.terrain[i];
     return (t === GRASS || t === SAND) && this.bmap[i] === 0;
   }
-  passableW(x, y) { return this.passableT(Math.floor(x / TILE), Math.floor(y / TILE)); }
+  passableW(x, y, L) { return this.passableT(Math.floor(x / TILE), Math.floor(y / TILE), L); }
 
-  nearestPassable(tx, ty, maxR, fx, fy) {
+  nearestPassable(tx, ty, maxR, fx, fy, L) {
     tx = clamp(tx, 0, MAP_W - 1); ty = clamp(ty, 0, MAP_H - 1);
-    if (this.passableT(tx, ty)) return ty * MAP_W + tx;
+    if (this.passableT(tx, ty, L)) return ty * MAP_W + tx;
     for (let r = 1; r <= maxR; r++) {
       let best = -1, bd = 1e9;
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const x = tx + dx, y = ty + dy;
-        if (!this.passableT(x, y)) continue;
+        if (!this.passableT(x, y, L)) continue;
         const d = (x - fx) * (x - fx) + (y - fy) * (y - fy);
         if (d < bd) { bd = d; best = y * MAP_W + x; }
       }
@@ -246,7 +305,7 @@ class World {
   }
 
   // ---- A* pathfinding on the tile grid (8-way, no corner cutting)
-  pathTiles(s, g) {
+  pathTiles(s, g, L) {
     const W = MAP_W, gen = ++this._gen;
     const G = this._g, F = this._f, C = this._came, SN = this._seen, CL = this._closed;
     const gx = g % W, gy = (g / W) | 0;
@@ -286,8 +345,8 @@ class World {
       const cx = cur % W, cy = (cur / W) | 0;
       for (let k = 0; k < 8; k++) {
         const dx = DX[k], dy = DY[k], nx = cx + dx, ny = cy + dy;
-        if (!this.passableT(nx, ny)) continue;
-        if (dx && dy && (!this.passableT(nx, cy) || !this.passableT(cx, ny))) continue;
+        if (!this.passableT(nx, ny, L)) continue;
+        if (dx && dy && (!this.passableT(nx, cy, L) || !this.passableT(cx, ny, L))) continue;
         const ni = ny * W + nx;
         if (CL[ni] === gen) continue;
         const ng = G[cur] + (dx && dy ? 1.4142 : 1);
@@ -301,42 +360,43 @@ class World {
     return out;
   }
 
-  findPath(x0, y0, x1, y1) {
+  findPath(x0, y0, x1, y1, L) {
+    if (L === 'air') return [[clamp(x1, 8, MAP_W * TILE - 8), clamp(y1, 8, MAP_H * TILE - 8)]];
     const sx = clamp(Math.floor(x0 / TILE), 0, MAP_W - 1), sy = clamp(Math.floor(y0 / TILE), 0, MAP_H - 1);
     let gx = clamp(Math.floor(x1 / TILE), 0, MAP_W - 1), gy = clamp(Math.floor(y1 / TILE), 0, MAP_H - 1);
     let exact = true;
-    if (!this.passableT(gx, gy)) {
-      const p = this.nearestPassable(gx, gy, 14, sx, sy);
+    if (!this.passableT(gx, gy, L)) {
+      const p = this.nearestPassable(gx, gy, L === 'sea' ? 40 : 14, sx, sy, L);
       if (p < 0) return null;
       gx = p % MAP_W; gy = (p / MAP_W) | 0; exact = false;
     }
     const s = sy * MAP_W + sx, g = gy * MAP_W + gx;
     const center = i => [(i % MAP_W + 0.5) * TILE, (((i / MAP_W) | 0) + 0.5) * TILE];
     if (s === g) return [exact ? [x1, y1] : center(g)];
-    const tiles = this.pathTiles(s, g);
+    const tiles = this.pathTiles(s, g, L);
     if (!tiles.length) return null;
     const pts = tiles.map(center);
     if (exact && tiles[tiles.length - 1] === g) pts[pts.length - 1] = [x1, y1];
-    return this.smooth(x0, y0, pts);
+    return this.smooth(x0, y0, pts, L);
   }
 
-  los(x0, y0, x1, y1) {
+  los(x0, y0, x1, y1, L) {
     const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy);
     if (d < 1) return true;
     const n = Math.ceil(d / 8), nx = -dy / d * 7, ny = dx / d * 7;
     for (let k = 1; k <= n; k++) {
       const px = x0 + dx * k / n, py = y0 + dy * k / n;
-      if (!this.passableW(px, py) || !this.passableW(px + nx, py + ny) || !this.passableW(px - nx, py - ny)) return false;
+      if (!this.passableW(px, py, L) || !this.passableW(px + nx, py + ny, L) || !this.passableW(px - nx, py - ny, L)) return false;
     }
     return true;
   }
 
-  smooth(x, y, pts) {
+  smooth(x, y, pts, L) {
     const out = [];
     let ax = x, ay = y, i = 0;
     while (i < pts.length) {
       let j = Math.min(pts.length - 1, i + 10);
-      while (j > i && !this.los(ax, ay, pts[j][0], pts[j][1])) j--;
+      while (j > i && !this.los(ax, ay, pts[j][0], pts[j][1], L)) j--;
       out.push(pts[j]); ax = pts[j][0]; ay = pts[j][1]; i = j + 1;
     }
     return out;
@@ -365,14 +425,16 @@ class World {
       order: { t: 'idle' }, path: null, dest: null, target: null, autoT: false,
       cool: 0, scanT: Math.random() * 0.3, repathT: 0, progT: 1.2, px: x, py: y, stuckN: 0,
       cargo: 0, hs: 'seek', tmr: 0, failN: 0, oreT: -1, skip: -1, refId: 0, lastHit: -99,
+      L: layerOf(type), hx: x, hy: y,
     };
     this.ents.push(u); this.byId.set(u.id, u);
     return u;
   }
 
   spawnUnitFrom(type, b) {
+    const L = layerOf(type);
     const ex = b.tx + Math.floor(b.w / 2), ey = b.ty + b.h;
-    const p = this.nearestPassable(ex, ey, 10, ex, ey);
+    const p = L === 'air' ? Math.floor(b.y / TILE) * MAP_W + Math.floor(b.x / TILE) : this.nearestPassable(ex, ey, L === 'sea' ? 12 : 10, ex, ey, L);
     if (p < 0) return null;
     const u = this.addUnit(type, b.team, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE);
     u.a = u.ta = Math.PI / 2;
@@ -413,11 +475,12 @@ class World {
     return Math.max(0, Math.hypot(t.x - a.x, t.y - a.y) - t.r);
   }
 
-  nearestEnemy(src, range, unitsOnly) {
+  nearestEnemy(src, range, unitsOnly, W) {
     let best = null, bs = 1e9;
     for (const e of this.ents) {
       if (e.dead || e.team === src.team) continue;
       if (unitsOnly && e.kind !== 'u') continue;
+      if (W && !canHit(W, e)) continue;
       const d = this.distTo(src, e);
       if (d > range) continue;
       const s = e.kind === 'b' ? d + 48 : d;
@@ -442,6 +505,14 @@ class World {
     if (!d || !Number.isInteger(tx) || !Number.isInteger(ty)) return false;
     if (tx < 0 || ty < 0 || tx + d.w > MAP_W || ty + d.h > MAP_H) return false;
     const pad = strict ? 1 : 0;
+    if (d.water) {
+      let wet = false;
+      for (let y = ty - 1; y <= ty + d.h && !wet; y++) for (let x = tx - 1; x <= tx + d.w; x++) {
+        if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
+        if (this.map.terrain[y * MAP_W + x] === WATER) { wet = true; break; }
+      }
+      if (!wet) return false;
+    }
     for (let y = ty - pad; y < ty + d.h + pad; y++) for (let x = tx - pad; x < tx + d.w + pad; x++) {
       const inside = x >= tx && x < tx + d.w && y >= ty && y < ty + d.h;
       if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) { if (inside) return false; continue; }
@@ -457,14 +528,14 @@ class World {
       if (e.kind !== 'b' || e.dead || e.team !== team) continue;
       const gx = Math.max(e.tx - (tx + d.w), tx - (e.tx + e.w), 0);
       const gy = Math.max(e.ty - (ty + d.h), ty - (e.ty + e.h), 0);
-      if (Math.max(gx, gy) <= 3) return true;
+      if (Math.max(gx, gy) <= (d.near || 3)) return true;
     }
     return false;
   }
 
   // ---- orders
   setPath(u, x, y) {
-    u.dest = [x, y]; u.path = this.findPath(u.x, u.y, x, y);
+    u.dest = [x, y]; u.path = this.findPath(u.x, u.y, x, y, u.L);
     u.progT = 1.2; u.px = u.x; u.py = u.y; u.stuckN = 0;
   }
 
@@ -480,6 +551,22 @@ class World {
     if (us.length === 1) { this.orderMove(us[0], x, y, amove); return; }
     const gtx = Math.floor(x / TILE), gty = Math.floor(y / TILE);
     const byD = (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y);
+    // aircraft and ships each spread over their own kind of tiles
+    for (const L of ['air', 'sea']) {
+      const list = us.filter(u => u.L === L).sort(byD);
+      let k = 0;
+      const st = L === 'sea' ? this.nearestPassable(gtx, gty, 40, gtx, gty, 'sea') : gty * MAP_W + gtx;
+      const ox = st >= 0 ? st % MAP_W : gtx, oy = st >= 0 ? (st / MAP_W) | 0 : gty;
+      for (let r = 0; r <= 12 && k < list.length; r++) {
+        for (let dy = -r; dy <= r && k < list.length; dy++) for (let dx = -r; dx <= r && k < list.length; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || (L === 'sea' && (dx & 1 || dy & 1))) continue;
+          if (!this.passableT(ox + dx, oy + dy, L)) continue;
+          this.orderMove(list[k++], (ox + dx + 0.5) * TILE, (oy + dy + 0.5) * TILE, amove);
+        }
+      }
+      while (k < list.length) this.orderMove(list[k++], x, y, amove);
+    }
+    us = us.filter(u => u.L === 'land');
     const veh = us.filter(u => UNITS[u.type].cat === 'veh').sort(byD);
     const inf = us.filter(u => UNITS[u.type].cat === 'inf').sort(byD);
     let vi = 0, ii = 0;
@@ -522,7 +609,7 @@ class World {
         const t = this.byId.get(c.target);
         if (!t || t.dead || t.team === team) return;
         for (const u of this.ownUnits(team, c.ids)) {
-          if (!UNITS[u.type].weapon) continue;
+          if (!canHit(WEAPONS[UNITS[u.type].weapon], t)) continue;
           u.order = { t: 'attack' }; u.target = t.id; u.autoT = false; u.path = null; u.repathT = 0;
         }
         break;
@@ -584,6 +671,18 @@ class World {
         this.recalc();
         break;
       }
+      case 'nuke': {
+        if (T.silo < 1 || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return;
+        const silo = this.ents.find(e => !e.dead && e.team === team && e.type === 'silo');
+        if (!silo) return;
+        const x = clamp(c.x, 0, MAP_W * TILE), y = clamp(c.y, 0, MAP_H * TILE), fl = 3.5;
+        T.silo = 0;
+        this.fxOut.push({ k: 'nuke', x1: silo.x | 0, y1: silo.y | 0, x2: x | 0, y2: y | 0, f: fl });
+        this.pending.push({ at: this.time + fl, area: { x, y }, team, aid: silo.id });
+        this.note(team, 'Missile launched', 'alert');
+        this.note(1 - team, 'Warning: enemy missile launched!', 'alert');
+        break;
+      }
       case 'surrender':
         if (this.winner < 0) this.winner = 1 - team;
         break;
@@ -598,23 +697,40 @@ class World {
     let tx = t.x, ty = t.y;
     if (t.kind === 'b') { tx += (Math.random() - 0.5) * t.w * TILE * 0.5; ty += (Math.random() - 0.5) * t.h * TILE * 0.5; }
     else { tx += (Math.random() - 0.5) * 6; ty += (Math.random() - 0.5) * 6; }
-    this.fxOut.push({ k: W.type, x1: mx | 0, y1: my | 0, x2: tx | 0, y2: ty | 0, f: W.flight || 0 });
+    const f = { k: W.type, x1: mx | 0, y1: my | 0, x2: tx | 0, y2: ty | 0, f: W.flight || 0 };
+    if (src.L === 'air') f.a1 = 1;
+    if (t.L === 'air') f.a2 = 1;
+    this.fxOut.push(f);
     const h = { at: this.time + (W.flight || 0), tid: t.id, dmg: W.dmg, wt: W.type, team: src.team, aid: src.id };
     if (W.flight) this.pending.push(h); else this.applyHit(h);
   }
 
   applyHit(h) {
+    if (h.area) { this.blast(h); return; }
     const t = this.byId.get(h.tid);
     if (t && !t.dead) this.damage(t, h.dmg, h.wt, h.team, h.aid);
   }
 
+  blast(h) {
+    const { x, y } = h.area, R = NUKE_R * TILE;
+    this.fxOut.push({ k: 'boom', x: x | 0, y: y | 0, s: 5 });
+    for (const e of this.ents) {
+      if (e.dead) continue;
+      const d = this.distTo({ x, y }, e);
+      if (d > R) continue;
+      const k = 1 - d / R * 0.65;
+      const armor = e.kind === 'b' ? 1 : UNITS[e.type].armor === 'inf' ? 1.4 : 1;
+      this.damage(e, NUKE_DMG * k * armor, null, h.team, 0);
+    }
+  }
+
   damage(t, dmg, wt, team, aid) {
     const armor = t.kind === 'b' ? 'bldg' : UNITS[t.type].armor;
-    t.hp -= dmg * ARMOR[wt][armor];
+    t.hp -= wt ? dmg * ARMOR[wt][armor] : dmg;
     t.lastHit = this.time;
     if (t.kind === 'u' && !t.target && t.order.t === 'idle' && UNITS[t.type].weapon) {
       const a = this.byId.get(aid);
-      if (a && !a.dead) { t.target = aid; t.autoT = true; }
+      if (a && !a.dead && canHit(WEAPONS[UNITS[t.type].weapon], a)) { t.target = aid; t.autoT = true; }
     }
     if (t.kind === 'b' || t.type === 'harvester') {
       const T = this.teams[t.team];
@@ -635,7 +751,9 @@ class World {
       this.note(e.team, BUILDINGS[e.type].name + ' destroyed', 'alert');
     } else {
       const inf = UNITS[e.type].cat === 'inf';
-      this.fxOut.push({ k: inf ? 'die' : 'boom', x: e.x | 0, y: e.y | 0, s: inf ? 0.5 : 1 });
+      const f = { k: inf ? 'die' : 'boom', x: e.x | 0, y: e.y | 0, s: inf ? 0.5 : e.L === 'sea' ? 1.6 : 1 };
+      if (e.L === 'air') f.a = 1;
+      this.fxOut.push(f);
       if (!inf) this.note(e.team, UNITS[e.type].name + ' lost', null);
     }
   }
@@ -644,6 +762,7 @@ class World {
   updateUnit(u, dt) {
     const d = UNITS[u.type];
     if (u.type === 'harvester') { this.updateHarvester(u, dt); this.moveUnit(u, dt); return; }
+    if (d.fly) { this.updateJet(u, d, dt); return; }
     u.cool -= dt; u.scanT -= dt; u.repathT -= dt;
     let t = u.target ? this.byId.get(u.target) : null;
     if (u.target && (!t || t.dead)) {
@@ -655,7 +774,7 @@ class World {
     }
     if (!t && d.weapon && (u.order.t === 'idle' || u.order.t === 'amove') && u.scanT <= 0) {
       u.scanT = 0.35;
-      const e = this.nearestEnemy(u, d.sight * TILE);
+      const e = this.nearestEnemy(u, d.sight * TILE, false, WEAPONS[d.weapon]);
       if (e) { u.target = e.id; u.autoT = true; t = e; }
     }
     if (t) {
@@ -683,6 +802,43 @@ class World {
       if ((u.order.t === 'move' || u.order.t === 'amove') && !u.path) u.order = { t: 'idle' };
     }
     this.moveUnit(u, dt);
+  }
+
+  // Jets never stop: they turn toward their goal and keep flying, circling when idle.
+  updateJet(u, d, dt) {
+    u.cool -= dt; u.scanT -= dt;
+    let t = u.target ? this.byId.get(u.target) : null;
+    if (u.target && (!t || t.dead)) {
+      u.target = null; t = null; u.autoT = false;
+      if (u.order.t === 'attack') { u.order = { t: 'idle' }; u.hx = u.x; u.hy = u.y; }
+    }
+    const W = WEAPONS[d.weapon];
+    if (!t && (u.order.t === 'idle' || u.order.t === 'amove') && u.scanT <= 0) {
+      u.scanT = 0.35;
+      const e = this.nearestEnemy(u, d.sight * TILE, false, W);
+      if (e) { u.target = e.id; u.autoT = true; t = e; }
+    }
+    if (t && u.autoT && Math.hypot(t.x - u.hx, t.y - u.hy) > d.sight * TILE * 2.2 && u.order.t === 'idle') { u.target = null; u.autoT = false; t = null; }
+    let gx, gy;
+    if (t) { gx = t.x; gy = t.y; }
+    else if (u.order.t === 'move' || u.order.t === 'amove') {
+      gx = u.order.x; gy = u.order.y;
+      if (Math.hypot(gx - u.x, gy - u.y) < 40) { u.hx = gx; u.hy = gy; u.order = { t: 'idle' }; }
+    } else {
+      const a = Math.atan2(u.y - u.hy, u.x - u.hx) + 0.7;
+      gx = u.hx + Math.cos(a) * 70; gy = u.hy + Math.sin(a) * 70;
+    }
+    u.path = null;
+    const want = Math.atan2(gy - u.y, gx - u.x);
+    const dist = Math.hypot(gx - u.x, gy - u.y);
+    // after a strafing pass, fly on a little before turning back
+    if (!(t && dist < 50 && Math.abs(angDiff(u.a, want)) > 1.5)) u.a = turnToward(u.a, want, d.turn * dt);
+    u.ta = u.a;
+    u.x = clamp(u.x + Math.cos(u.a) * d.speed * dt, 8, MAP_W * TILE - 8);
+    u.y = clamp(u.y + Math.sin(u.a) * d.speed * dt, 8, MAP_H * TILE - 8);
+    if (t && u.cool <= 0 && this.distTo(u, t) <= W.range * TILE && Math.abs(angDiff(u.a, Math.atan2(t.y - u.y, t.x - u.x))) < 0.5) {
+      this.fire(u, t, d.weapon); u.cool = W.cd;
+    }
   }
 
   findOre(u) {
@@ -788,7 +944,7 @@ class World {
   moveUnit(u, dt) {
     if (!u.path) return;
     if (!u.path.length) { u.path = null; return; }
-    const d = UNITS[u.type], p = u.path[0];
+    const d = UNITS[u.type], p = u.path[0], L = u.L;
     const dx = p[0] - u.x, dy = p[1] - u.y, dist = Math.hypot(dx, dy);
     const last = u.path.length === 1;
     if (dist < (last ? 3 : 10)) { u.path.shift(); if (!u.path.length) u.path = null; return; }
@@ -800,9 +956,9 @@ class World {
     let sp = d.speed * dt;
     if (sp > dist) sp = dist;
     const nx = u.x + Math.cos(want) * sp, ny = u.y + Math.sin(want) * sp;
-    if (this.passableW(nx, ny)) { u.x = nx; u.y = ny; }
-    else if (this.passableW(nx, u.y)) u.x = nx;
-    else if (this.passableW(u.x, ny)) u.y = ny;
+    if (this.passableW(nx, ny, L)) { u.x = nx; u.y = ny; }
+    else if (this.passableW(nx, u.y, L)) u.x = nx;
+    else if (this.passableW(u.x, ny, L)) u.y = ny;
     u.progT -= dt;
     if (u.progT <= 0) {
       u.progT = 1.2;
@@ -811,7 +967,7 @@ class World {
       if (moved < d.speed * 0.3 && u.path) {
         const f = u.path[u.path.length - 1];
         if (Math.hypot(f[0] - u.x, f[1] - u.y) < 48 || ++u.stuckN > 3) { u.path = null; u.stuckN = 0; }
-        else u.path = this.findPath(u.x, u.y, f[0], f[1]);
+        else u.path = this.findPath(u.x, u.y, f[0], f[1], L);
       } else u.stuckN = 0;
     }
   }
@@ -824,6 +980,7 @@ class World {
       const a = us[i];
       for (let j = i + 1; j < n; j++) {
         const b = us[j];
+        if (a.L !== b.L || UNITS[a.type].fly || UNITS[b.type].fly) continue;
         const dx = b.x - a.x, dy = b.y - a.y, min = (a.r + b.r) * 0.85;
         if (dx > min || dx < -min || dy > min || dy < -min) continue;
         let dist = Math.hypot(dx, dy);
@@ -841,7 +998,7 @@ class World {
 
   nudge(u, dx, dy) {
     const nx = u.x + dx, ny = u.y + dy;
-    if (this.passableW(nx, ny)) { u.x = nx; u.y = ny; }
+    if (this.passableW(nx, ny, u.L)) { u.x = nx; u.y = ny; }
   }
 
   updateBuilding(b, dt) {
@@ -853,7 +1010,7 @@ class World {
     if (t && (t.dead || this.distTo(b, t) > W.range * TILE)) { t = null; b.target = null; }
     if (!t && b.scanT <= 0) {
       b.scanT = 0.4;
-      t = this.nearestEnemy(b, W.range * TILE, true);
+      t = this.nearestEnemy(b, W.range * TILE, true, W);
       if (t) b.target = t.id;
     }
     if (t) {
@@ -874,10 +1031,15 @@ class World {
       bp.prog += dt * pf / BUILDINGS[bp.type].time;
       if (bp.prog >= 1) { bp.prog = 1; bp.ready = true; this.note(T.id, BUILDINGS[bp.type].name + ' ready — place it', 'ready'); }
     }
-    for (const cat of ['inf', 'veh']) {
+    if (T.has.silo && T.has.hq) {
+      const was = T.silo;
+      T.silo = Math.min(1, T.silo + dt * pf / BUILD_SPEED / SILO_TIME);
+      if (was < 1 && T.silo >= 1) this.note(T.id, 'Missile ready — choose a target', 'ready');
+    } else T.silo = 0;
+    for (const cat in QUEUE_FROM) {
       const q = T.queues[cat];
       if (!q.items.length) continue;
-      const from = cat === 'inf' ? 'barracks' : 'factory';
+      const from = QUEUE_FROM[cat];
       if (!T.has[from]) continue;
       const ud = UNITS[q.items[0]];
       q.prog += dt * pf / ud.time;
@@ -960,7 +1122,10 @@ class AI {
     const T = world.teams[team];
     T.incomeMult = this.D.inc; T.buildMult = this.D.build;
     this.t = Math.random(); this.wave = this.D.wave; this.attackers = new Set(); this.placeFail = 0;
-    this.order = ['power', 'barracks', 'refinery', 'power', 'factory', 'pillbox', 'power', 'turret', 'refinery', 'power', 'turret', 'pillbox'];
+    this.order = ['power', 'barracks', 'refinery', 'power', 'factory', 'pillbox', 'power', 'turret', 'refinery', 'power', 'sam', 'airfield',
+      'power', 'navalyard', 'turret', 'power', 'sam', 'pillbox', 'power', 'silo'];
+    this.noWater = 0;
+    this.want = {}; // remembered unit choice per queue, so pricey units are saved for
   }
 
   update(dt) {
@@ -993,22 +1158,42 @@ class AI {
     const harvs = mine.filter(e => e.type === 'harvester').length;
     const refs = T.has.refinery || 0;
     const armySize = mine.filter(e => e.kind === 'u' && UNITS[e.type].weapon).length;
-    const reserve = armySize < 4 ? 0 : Math.max(250, saving);
+    const reserve = armySize < 4 ? 0 : Math.max(250, Math.min(saving, armySize > 12 ? 600 : 1200));
     if (T.has.factory) {
       const q = T.queues.veh;
       if (q.items.length < 2) {
         let pick;
         if (harvs < Math.min(refs * this.D.harv, 4) && !q.items.includes('harvester')) pick = 'harvester';
-        else { const r = Math.random(); pick = r < 0.15 ? 'jeep' : r < 0.72 ? 'tank' : 'heavy'; }
-        if (T.credits >= UNITS[pick].cost + (pick === 'harvester' ? 0 : reserve)) w.cmd(me, { t: 'train', type: pick });
+        else { const r = Math.random(); pick = this.want.veh || (r < 0.12 ? 'jeep' : r < 0.55 ? 'tank' : r < 0.8 ? 'heavy' : 'mlauncher'); this.want.veh = pick; }
+        if (T.credits >= UNITS[pick].cost + (pick === 'harvester' ? 0 : reserve)) { w.cmd(me, { t: 'train', type: pick }); if (pick !== 'harvester') this.want.veh = null; }
       }
     }
     if (T.has.barracks) {
       const q = T.queues.inf;
       if (q.items.length < 2) {
-        const pick = Math.random() < 0.6 ? 'rifle' : 'rocket';
-        if (T.credits >= UNITS[pick].cost + reserve) w.cmd(me, { t: 'train', type: pick });
+        const pick = this.want.inf || (Math.random() < 0.6 ? 'rifle' : 'rocket');
+        this.want.inf = pick;
+        if (T.credits >= UNITS[pick].cost + reserve) { w.cmd(me, { t: 'train', type: pick }); this.want.inf = null; }
       }
+    }
+
+    for (const [cat, a, b, pa] of [['air', 'heli', 'jet', 0.55], ['sea', 'gunboat', 'destroyer', 0.55]]) {
+      const q = T.queues[cat];
+      if (!T.has[cat === 'air' ? 'airfield' : 'navalyard'] || q.items.length) continue;
+      const pick = this.want[cat] || (Math.random() < pa ? a : b);
+      this.want[cat] = pick;
+      if (T.credits >= UNITS[pick].cost + reserve) { w.cmd(me, { t: 'train', type: pick }); this.want[cat] = null; }
+    }
+    // missile silo: hit the densest group of enemy buildings
+    if (T.silo >= 1) {
+      const bs = enemy.filter(e => e.kind === 'b');
+      let best = null, bn = -1;
+      for (const a of bs) {
+        let n = 0;
+        for (const b of bs) if (Math.hypot(a.x - b.x, a.y - b.y) < NUKE_R * TILE * 1.1) n += b.type === 'hq' ? 2 : 1;
+        if (n > bn) { bn = n; best = a; }
+      }
+      if (best) w.cmd(me, { t: 'nuke', x: best.x, y: best.y });
     }
 
     // 3. Army
@@ -1050,6 +1235,7 @@ class AI {
     if (T.powerProd - T.powerUse < 20 && (T.has.power || 0) < 8) return 'power';
     const need = {};
     for (const t of this.order) {
+      if (t === 'navalyard' && this.noWater > 2) continue;
       need[t] = (need[t] || 0) + 1;
       if ((T.has[t] || 0) < need[t]) { if (ok(t)) return t; }
     }
@@ -1066,6 +1252,16 @@ class AI {
     const own = mine.filter(e => e.kind === 'b');
     if (!own.length) return null;
     const hq = own.find(b => b.type === 'hq') || own[0];
+    if (d.water) {
+      let best = null, bs = 1e9;
+      for (let ty = hq.ty - 16; ty <= hq.ty + 16; ty++) for (let tx = hq.tx - 16; tx <= hq.tx + 16; tx++) {
+        if (!w.canPlace(me, type, tx, ty, true)) continue;
+        const s = Math.hypot(tx - hq.tx, ty - hq.ty);
+        if (s < bs) { bs = s; best = [tx, ty]; }
+      }
+      if (!best) this.noWater++;
+      return best;
+    }
     const cx = MAP_W * TILE / 2, cy = MAP_H * TILE / 2;
     const dir = Math.atan2(cy - hq.y, cx - hq.x);
     const fx = hq.x / TILE + Math.cos(dir) * 7, fy = hq.y / TILE + Math.sin(dir) * 7;
@@ -1083,9 +1279,9 @@ class AI {
 }
 
 const IF = {
-  TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP,
+  TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP, SILO_TIME, NUKE_R,
   BUILDINGS, UNITS, WEAPONS, ARMOR, TYPE_LIST, TYPE_IDX, World, AI, AI_LEVELS,
-  angDiff, turnToward, mulberry32, genMap,
+  angDiff, turnToward, mulberry32, genMap, canHit,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = IF;
 else root.IF = IF;
