@@ -130,6 +130,7 @@ function makeMaterials() {
   MAT.wreck = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x2b2826, roughness: 1, metalness: 0.1 }));
   MAT.wreckFlat = fogify(new THREE.MeshStandardMaterial({ color: 0x2b2826, roughness: 1, metalness: 0.1 }));
   MAT.ghost = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: 0.55 });
+  MAT.ghostFlat = new THREE.MeshStandardMaterial({ color: 0xb8c4cc, roughness: 0.7, transparent: true, opacity: 0.5 });
   MAT.ore = fogify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.45, emissive: 0x4a2c00, emissiveIntensity: 0.6, flatShading: true }));
   MAT.boulder = fogify(new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.95, metalness: 0, flatShading: true }));
   MAT.tree = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
@@ -499,6 +500,12 @@ function mBuilding(type, team) {
       r.missile.position.y = -44; r.missile.visible = false; g.add(r.missile);
       r.openT = 0;
       break;
+    case 'radar':
+      add('', () => new MB().box(62, 2, 62, C.concD, 0, 0, 0).box(16, 10, 16, 0x8a9094, -14, 2, 14).cyl(3, 4, 14, C.steel, 6, 2, -6, 10));
+      r.dish = grp(6, 18, -6);
+      r.dish.add(mesh(G('bigdish', () => new MB().add(new THREE.CylinderGeometry(16, 3, 6, 20), 0xd8dde2, 3, 0, 0, 0, 0, -Math.PI / 2 + 0.6).cylX(0.5, 14, C.dark, 0, 0, 0, 5))));
+      g.add(r.dish);
+      break;
     case 'turret':
       add('', () => new MB().cyl(12, 13.5, 5, C.concD, 0, 0, 0, 12).cyl(12.2, 12.2, 1, tc, 0, 4, 0, 12));
       r.head = grp(0, 5, 0);
@@ -527,14 +534,30 @@ const MODEL_DEF = {
   pillbox: { file: 'pillbox', len: 30, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.36] },
   turret: { file: 'turret', len: 30, yaw: Math.PI / 2, head: true, recolor: [0.44, 0.47, 0.5] },
   sam: { file: 'sam', len: 28, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.32] },
+  wolf: { file: 'a_wolf', len: 19, yaw: Math.PI / 2, animal: true, skinned: true, bright: [1.9, 1.85, 1.75] },
+  bear: { file: 'a_bear', len: 28, yaw: Math.PI / 2, animal: true },
+};
+// Buildings: a concrete pad drawn in code + real models placed on it (x/z in px from the centre, front = +z).
+// len = longest horizontal size, h = height; along = rotate so the long side runs east-west; top = stand on part #n.
+const BUILD_DEF = {
+  hq: [{ f: 'b_office', len: 66, x: 6, z: -12, along: true }, { f: 'b_radar', h: 13, x: -12, z: -16, top: 0, spin: 0.9 }, { f: 'b_container', len: 16, x: 34, z: 30, yaw: 1.57 }],
+  power: [{ f: 'b_plant', len: 52, x: -2, z: -4, steam: true }, { f: 'b_pylon', h: 30, x: 24, z: 22 }],
+  barracks: [{ f: 'b_tent', len: 46, x: -2, z: -13, along: true }, { f: 'b_tent', len: 46, x: -2, z: 13, along: true }],
+  refinery: [{ f: 'b_silos', len: 46, x: 20, z: -6 }, { f: 'b_watertank', h: 34, x: -30, z: -12, smoke: true }, { f: 'b_gastank', h: 11, x: -10, z: 20 }, { f: 'b_gastank', h: 11, x: -24, z: 22 }],
+  factory: [{ f: 'b_factory', len: 84, x: 0, z: -14, along: true }, { f: 'b_container', len: 18, x: -36, z: 34, yaw: 1.57 }, { f: 'b_container', len: 18, x: 36, z: 34, yaw: 1.57 }],
+  airfield: 'proc', airfieldParts: [{ f: 'b_tower', h: 26, x: 38, z: -12 }, { f: 'b_container', len: 16, x: 28, z: 0 }],
+  navalyard: [{ f: 'b_port', len: 60, x: 0, z: 26, water: true }, { f: 'b_container', len: 18, x: -26, z: -22 }, { f: 'b_container', len: 18, x: -26, z: -8 }, { f: 'b_container', len: 18, x: 22, z: -26, yaw: 1.57 }],
+  silo: 'proc', siloParts: [{ f: 'b_gastank', h: 12, x: -22, z: 24 }, { f: 'b_container', len: 16, x: 22, z: -24 }],
+  radar: [{ f: 'b_dish', len: 50, x: 0, z: 0, spin: 0.5 }],
 };
 const GLTF = {};
 let modelsReady = false;
 const TINT = [new THREE.Color(0.55, 0.72, 1.35), new THREE.Color(1.35, 0.62, 0.5)];
 function loadModels() {
   const go = () => {
-    const L = new window.GLTFLoader(), files = [...new Set(Object.values(MODEL_DEF).map(d => d.file))];
-    Promise.all(files.map(f => L.loadAsync('models/' + f + '.glb').then(g => { GLTF[f] = g; })))
+    const L = new window.GLTFLoader(), files = Object.values(MODEL_DEF).map(d => d.file);
+    for (const k in BUILD_DEF) { const p = Array.isArray(BUILD_DEF[k]) ? BUILD_DEF[k] : BUILD_DEF[k + 'Parts']; if (p) for (const q of p) files.push(q.f); }
+  Promise.all([...new Set(files)].map(f => L.loadAsync('models/' + f + '.glb').then(g => { GLTF[f] = g; })))
       .then(() => {
         modelsReady = true;
         for (const r of ents3.values()) scene.remove(r.obj);
@@ -553,7 +576,8 @@ function teamMat(orig, team, d) {
   if (m) return m;
   m = orig.clone();
   if (d.recolor) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.lerp(new THREE.Color(d.recolor[0] * l * 2.2, d.recolor[1] * l * 2.2, d.recolor[2] * l * 2.2), 0.8); }
-  m.color.lerp(m.color.clone().multiply(TINT[team]), d.anim ? 0.6 : 0.55);
+  if (d.bright) { m.color.r = Math.max(m.color.r, 0.12) * d.bright[0]; m.color.g = Math.max(m.color.g, 0.12) * d.bright[1]; m.color.b = Math.max(m.color.b, 0.12) * d.bright[2]; }
+  if (TINT[team]) m.color.lerp(m.color.clone().multiply(TINT[team]), d.bld ? 0.18 : d.anim ? 0.6 : 0.55);
   if (m.metalness !== undefined) { m.metalness = Math.min(m.metalness, 0.35); m.roughness = Math.max(m.roughness, 0.5); }
   fogify(m);
   teamMats.set(key, m);
@@ -562,10 +586,11 @@ function teamMat(orig, team, d) {
 function realModel(type, team) {
   const d = MODEL_DEF[type], t = GLTF[d.file], unit = !BUILDINGS[type];
   const root = new THREE.Group(), piv = new THREE.Group();
-  const o = t.scene.clone(true);
-  o.traverse(m => { if (m.isMesh) { m.material = teamMat(m.material, team, d); m.castShadow = true; m.receiveShadow = true; } });
+  const o = d.skinned && window.SkeletonUtils ? window.SkeletonUtils.clone(t.scene) : t.scene.clone(true);
+  o.traverse(m => { if (m.isMesh) { m.material = teamMat(m.material, team, d); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = !d.skinned; } });
   o.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(o), sz = box.getSize(new THREE.Vector3()), ct = box.getCenter(new THREE.Vector3());
+  if (d.skinned) { sz.y = Math.min(sz.y, Math.max(sz.x, sz.z) * 0.8); }
   let k = d.height ? d.height / sz.y : d.len / Math.max(sz.x, sz.z);
   if (unit) k /= UNIT_VIS;
   o.position.sub(ct); o.position.y += sz.y / 2;
@@ -573,6 +598,16 @@ function realModel(type, team) {
   piv.position.y = -sz.y * k * (d.sink || 0);
   root.add(piv);
   const r = { obj: root, real: true, piv, h: sz.y * k };
+  if (d.animal) {
+    r.mixer = new THREE.AnimationMixer(o);
+    const clip = n => t.animations.find(a => a.name.toLowerCase().indexOf(n) >= 0);
+    const run = clip('run') || clip('gallop') || t.animations[0];
+    r.acts = { run: run && r.mixer.clipAction(run), aim: r.mixer.clipAction(clip('idle') || run), shoot: r.mixer.clipAction(clip('headbutt') || clip('attack') || run) };
+    if (!clip('idle')) r.acts.aim.timeScale = 0.15;
+    r.cur = r.acts.aim; r.cur.play(); r.mixer.update(Math.random());
+    r.inf = true; r.animal = true;
+    return r;
+  }
   if (unit && !d.anim) {
     // small team-coloured marker light so friend and foe are easy to tell apart
     const mk = mesh(G('mark' + team, () => new MB().sph(1.5, team ? 0xff3a28 : 0x3a8cff, 0, 0, 0, 1, 1, 1, 8)), MAT.glow, false);
@@ -634,15 +669,71 @@ function realModel(type, team) {
   return r;
 }
 let rotorMat = null;
+function partModel(p, team) {
+  const t = GLTF[p.f];
+  const o = t.scene.clone(true), dd = { bld: true };
+  o.traverse(m => { if (m.isMesh) { m.material = teamMat(m.material, team, dd); m.castShadow = true; m.receiveShadow = true; } });
+  o.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(o), sz = box.getSize(new THREE.Vector3()), ct = box.getCenter(new THREE.Vector3());
+  const k = p.h ? p.h / sz.y : p.len / Math.max(sz.x, sz.z);
+  o.position.sub(ct); o.position.y += sz.y / 2;
+  const g = new THREE.Group(); g.add(o); o.scale.setScalar(1);
+  g.scale.setScalar(k);
+  let yaw = p.yaw || 0;
+  if (p.along && sz.z > sz.x) yaw += Math.PI / 2;
+  g.rotation.y = yaw;
+  return { g, h: sz.y * k };
+}
+function padGeo(type, team) {
+  const d = BUILDINGS[type], w = d.w * TILE, h = d.h * TILE, tc = TEAM[team];
+  return G('pad' + type + team, () => {
+    const b = new MB().box(w - 2, 2, h - 2, C.concD, 0, 0, 0).box(w - 2.2, 0.3, 3, tc, 0, 2, h / 2 - 3).box(3, 0.3, h - 8, tc, -w / 2 + 3, 2, 0);
+    if (type === 'hq') b.cyl(13, 13, 0.4, 0x4c4e4b, -28, 2, 26, 24).box(2, 0.3, 11, C.white, -32, 2.3, 26).box(2, 0.3, 11, C.white, -24, 2.3, 26).box(8, 0.3, 2, C.white, -28, 2.3, 26);
+    if (type === 'refinery') { b.box(36, 0.5, 18, C.yellow, 20, 2, 18); for (let k = 0; k < 4; k++) b.box(2.4, 0.55, 18.2, C.black, 8 + k * 8, 2, 18); }
+    if (type === 'factory') b.box(50, 0.3, 30, 0x777a7c, 0, 2, 30).box(1, 0.35, 30, C.yellow, -22, 2, 30).box(1, 0.35, 30, C.yellow, 22, 2, 30);
+    if (type === 'radar') b.box(56, 0.3, 56, 0x6f716e, 0, 2, 0);
+    return b;
+  });
+}
+function realBuilding(type, team) {
+  const def = BUILD_DEF[type];
+  let r, parts;
+  if (def === 'proc') { r = mBuilding(type, team); parts = BUILD_DEF[type + 'Parts'] || []; }
+  else { r = { obj: new THREE.Group() }; r.obj.add(mesh(padGeo(type, team))); parts = def; }
+  const placed = [];
+  let holder = r.obj;
+  if (parts.some(p => p.water)) { r.inner = new THREE.Group(); r.obj.add(r.inner); holder = r.inner; }
+  for (const p of parts) {
+    const m = partModel(p, team);
+    const y = 2 + (p.top !== undefined ? placed[p.top].h : 0);
+    m.g.position.set(p.x, y, p.z);
+    (p.water || p.top !== undefined ? holder : (r.inner || r.obj)).add(m.g);
+    placed.push(m);
+    if (p.spin) { r.spinners = r.spinners || []; r.spinners.push({ g: m.g, v: p.spin }); }
+    if (p.steam) r.steam = [[p.x + 8, y + m.h * 0.98, p.z - 10], [p.x + 16, y + m.h * 0.98, p.z - 10]];
+    if (p.smoke) r.chimney = [p.x, y + m.h, p.z];
+  }
+  r.real = true;
+  return r;
+}
 
 function makeModel(type, team) {
   if (modelsReady && MODEL_DEF[type]) { try { return realModel(type, team); } catch (e) { console.warn('model failed', type, e); } }
+  if (modelsReady && BUILD_DEF[type]) { try { return realBuilding(type, team); } catch (e) { console.warn('building model failed', type, e); } }
   switch (type) {
     case 'rifle': case 'rocket': return mInfantry(type, team);
     case 'jeep': return mJeep(team);
     case 'tank': return mTank(team, false);
     case 'heavy': return mTank(team, true);
     case 'harvester': return mHarv(team);
+    case 'wolf': case 'bear': {
+      const big = type === 'bear', c0 = big ? 0x5a3e28 : 0x7a7a74;
+      const g = new THREE.Group();
+      g.add(mesh(G('ani' + type, () => new MB().box(12, 5, 5, c0, 0, 4, 0).box(5, 4, 4, c0, 7, 6, 0).box(2, 4, 1.5, c0, 4, 0, 1.6).box(2, 4, 1.5, c0, 4, 0, -1.6)
+        .box(2, 4, 1.5, c0, -4, 0, 1.6).box(2, 4, 1.5, c0, -4, 0, -1.6))));
+      if (big) g.scale.setScalar(1.6);
+      return { obj: g, inf: true, animal: true };
+    }
     case 'mlauncher': return mML(team);
     case 'heli': return mHeli(team);
     case 'jet': return mJet(team);
@@ -1470,6 +1561,11 @@ function fx(f) {
     return;
   }
   if (f.k === 'fix') { const y = heightAt(f.x, f.y) + 12; for (let k = 0; k < 4; k++) FIRE.add(f.x + rnd(-6, 6), y, f.y + rnd(-6, 6), rnd(-10, 10), rnd(20, 45), rnd(-10, 10), rnd(0.3, 0.6), 2.4, 0, [0.6, 0.95, 1], [0.3, 0.6, 1], 1, 1, 90); return; }
+  if (f.k === 'bite') {
+    const src = shooterAt(f.x1, f.y1); if (src) src.recoil = 1;
+    puff(f.x2, f.y2, 3, [0.5, 0.08, 0.06], 0.6);
+    return;
+  }
   if (f.k === 'die') { puff(f.x, f.y, 4, [0.4, 0.12, 0.1], 0.5); puff(f.x, f.y, 4, COL.dust0, 0.5); return; }
   if (f.k === 'sell') { puff(f.x, f.y, 10 * (f.s || 2), COL.white, 0.5); return; }
   const src = shooterAt(f.x1, f.y1);
@@ -1800,6 +1896,7 @@ function updBuilding(r, e, dt, t) {
     r.face = best; r.inner.rotation.y = [0, Math.PI / 2, Math.PI, -Math.PI / 2][best];
   }
   if (r.crane) r.crane.rotation.y = Math.sin(t * 0.3 + e.id) * 0.8;
+  if (r.spinners) for (const sp of r.spinners) sp.g.rotation.y = t * sp.v + e.id;
   if (r.doors) {
     r.openT -= dt;
     const want = r.openT > 0 ? 1 : 0;
@@ -1833,7 +1930,7 @@ function updGhost() {
   if (!ghost || ghost.type !== gp.type) {
     if (ghost) scene.remove(ghost.g);
     const r = makeModel(gp.type, H.S.myTeam), d = BUILDINGS[gp.type];
-    r.obj.traverse(m => { if (m.isMesh) { m.material = MAT.ghost; m.castShadow = false; } });
+    r.obj.traverse(m => { if (m.isMesh) { m.material = m.geometry.attributes.color ? MAT.ghost : MAT.ghostFlat; m.castShadow = false; } });
     const g = new THREE.Group(); g.add(r.obj);
     const q = new THREE.Mesh(new THREE.PlaneGeometry(d.w * TILE, d.h * TILE).rotateX(-Math.PI / 2), MAT.ok);
     q.position.y = 2.8; q.renderOrder = 5; g.add(q);

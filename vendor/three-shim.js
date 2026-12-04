@@ -1,6 +1,7 @@
 // Bridges ES-module imports of 'three' to the global THREE (vendor/three.min.js).
 const T = window.THREE;
 export const AnimationClip = T.AnimationClip;
+export const AnimationMixer = T.AnimationMixer;
 export const Bone = T.Bone;
 export const Box3 = T.Box3;
 export const BufferAttribute = T.BufferAttribute;
@@ -56,6 +57,7 @@ export const QuaternionKeyframeTrack = T.QuaternionKeyframeTrack;
 export const RepeatWrapping = T.RepeatWrapping;
 export const SRGBColorSpace = T.SRGBColorSpace;
 export const Skeleton = T.Skeleton;
+export const SkeletonHelper = T.SkeletonHelper;
 export const SkinnedMesh = T.SkinnedMesh;
 export const Sphere = T.Sphere;
 export const SpotLight = T.SpotLight;

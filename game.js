@@ -8,12 +8,12 @@ const STEP = 1 / 30, ZMIN = 0.45, ZMAX = 3;
 const NET_PREFIX = 'ironfront-rts-v1-';
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const TABS = {
-  base: ['power', 'barracks', 'refinery', 'factory', 'pillbox', 'turret', 'sam', 'airfield', 'navalyard', 'silo'],
+  base: ['power', 'barracks', 'refinery', 'factory', 'radar', 'pillbox', 'turret', 'sam', 'airfield', 'navalyard', 'silo'],
   inf: ['rifle', 'rocket'], veh: ['jeep', 'tank', 'heavy', 'mlauncher', 'harvester'], air: ['heli', 'jet'], sea: ['gunboat', 'destroyer'],
 };
 
 const S = {
-  world: null, mode: null, myTeam: 0, diff: 'normal', mapType: 'river', mapSeed: (Math.random() * 2147483647) | 0, running: false, paused: false, over: false,
+  world: null, mode: null, myTeam: 0, diff: 'normal', animals: true, mapType: 'river', mapSeed: (Math.random() * 2147483647) | 0, running: false, paused: false, over: false,
   cam: { x: 0, y: 0, z: 1 }, sel: new Set(), placing: null, amove: false, boxMode: false, box: null,
   groups: {}, vis: new Uint8Array(MAP_N), explored: new Uint8Array(MAP_N),
   netFx: [], netNotes: [],
@@ -113,6 +113,7 @@ function toast(text, kind) {
 function spawnFx(f) {
   if (f.k === 'nuke') { R3D.fx(f); Snd.play('launch', 0.9); return; }
   if (f.k === 'fix') { if (isVisAt(f.x, f.y)) R3D.fx(f); return; }
+  if (f.k === 'bite') { if (isVisAt(f.x2, f.y2)) { R3D.fx(f); Snd.play('die', volAt(f.x2, f.y2) * 0.7); } return; }
   if (f.k === 'boom' || f.k === 'die' || f.k === 'sell') {
     if (!isVisAt(f.x, f.y) && !(f.s >= 4)) return;
     const vol = f.s >= 4 ? 1 : volAt(f.x, f.y);
@@ -214,10 +215,14 @@ function updateMini() {
     d[i * 4] = c[0] * k; d[i * 4 + 1] = c[1] * k; d[i * 4 + 2] = c[2] * k; d[i * 4 + 3] = 255;
   }
   const put = (x, y, c) => { if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return; const i = (y * MAP_W + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; };
-  const cols = [[90, 160, 255], [255, 90, 70]];
+  const cols = [[90, 160, 255], [255, 90, 70], [255, 200, 40]];
+  // a Radar Station shows enemy and animal units ("blips") within its range even outside your vision
+  const radars = S.over ? [] : w.ents.filter(e => !e.dead && e.team === S.myTeam && e.type === 'radar');
+  const blip = e => radars.some(r => Math.hypot(r.x - e.x, r.y - e.y) < BUILDINGS.radar.radar * TILE);
   for (const e of w.ents) {
-    if (e.dead || !visibleEnt(e)) continue;
-    const c = cols[e.team];
+    if (e.dead) continue;
+    if (!visibleEnt(e) && !(e.kind === 'u' && radars.length && blip(e))) continue;
+    const c = cols[e.team] || cols[2];
     if (e.kind === 'b') { for (let y = e.ty; y < e.ty + e.h; y++) for (let x = e.tx; x < e.tx + e.w; x++) put(x, y, c); }
     else put(Math.floor(e.x / TILE), Math.floor(e.y / TILE), S.sel.has(e.id) ? [255, 255, 255] : c);
   }
@@ -642,8 +647,8 @@ const Net = {
       this.conn = conn;
       conn.on('open', () => {
         const seed = S.mapSeed, map = S.mapType;
-        conn.send({ k: 'start', seed, map });
-        startGame({ mode: 'host', seed, map, myTeam: 0 });
+        conn.send({ k: 'start', seed, map, animals: S.animals });
+        startGame({ mode: 'host', seed, map, animals: S.animals, myTeam: 0 });
       });
       conn.on('data', onNetData);
       conn.on('close', onNetClose);
@@ -679,7 +684,7 @@ function netErr(err) {
 }
 function onNetData(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.k === 'start' && !S.running) startGame({ mode: 'client', seed: m.seed, map: m.map, myTeam: 1 });
+  if (m.k === 'start' && !S.running) startGame({ mode: 'client', seed: m.seed, map: m.map, animals: m.animals, myTeam: 1 });
   else if (m.k === 's' && S.mode === 'client' && S.running) applySnap(m);
   else if (m.k === 'c' && S.mode === 'host' && S.running) { try { S.world.cmd(1, m.c); } catch (e) { /* ignore bad input */ } }
   else if (m.k === 'full') { $('netStatus').textContent = 'That game is already full.'; }
@@ -771,7 +776,7 @@ function showScreen(id) {
 }
 function startGame(opts) {
   S.mode = opts.mode; S.myTeam = opts.myTeam; S.diff = opts.diff || S.diff;
-  S.world = new World(opts.seed, opts.map);
+  S.world = new World(opts.seed, opts.map, { animals: opts.animals !== false });
   S.world.ais = [];
   if (S.mode !== 'client') S.world.setupStart(4000);
   if (S.mode === 'offline') S.world.ais.push(new AI(S.world, 1, S.diff));
@@ -854,7 +859,7 @@ function simTick() {
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!S.running) return;
-  const dt = Math.min(0.1, (ts - S.last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (ts - S.last) / 1000)); // frames that started before a reset must not run time backwards
   S.last = ts;
   const w = S.world;
   if (S.mode === 'client') interpClient(dt);
@@ -944,7 +949,14 @@ function setupMenus() {
     try { localStorage.setItem('if-diff', S.diff); } catch (e) { /* ignore */ }
   });
   try { const d = localStorage.getItem('if-diff'); if (d) { const b = document.querySelector(`#diff button[data-d="${d}"]`); if (b) b.click(); } } catch (e) { /* ignore */ }
-  $('bPlay').onclick = () => { Snd.unlock(); startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, myTeam: 0 }); newSeed(); };
+  $('bPlay').onclick = () => { Snd.unlock(); startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, animals: S.animals, myTeam: 0 }); newSeed(); };
+  for (const b of document.querySelectorAll('#wild button')) b.addEventListener('click', () => {
+    S.animals = b.dataset.w === 'on';
+    for (const x of document.querySelectorAll('#wild button')) x.classList.toggle('on', x === b);
+    try { localStorage.setItem('if-wild', b.dataset.w); } catch (e) { /* ignore */ }
+  });
+  { let v = null; try { v = localStorage.getItem('if-wild'); } catch (e) { /* ignore */ }
+    if (v) { S.animals = v === 'on'; for (const x of document.querySelectorAll('#wild button')) x.classList.toggle('on', x.dataset.w === v); } }
   setupMapPicker();
   for (const b of document.querySelectorAll('#gfx button')) b.addEventListener('click', () => {
     for (const x of document.querySelectorAll('#gfx button')) x.classList.toggle('on', x === b);
@@ -979,7 +991,7 @@ function setupMenus() {
   $('bResume').onclick = () => togglePause();
   $('bSurrender').onclick = () => { showScreen(null); S.paused = false; issue({ t: 'surrender' }); if (S.mode === 'offline') S.world.winner = 1; };
   $('bQuit').onclick = () => stopGame();
-  $('bAgain').onclick = () => { startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, myTeam: 0 }); newSeed(); };
+  $('bAgain').onclick = () => { startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, animals: S.animals, myTeam: 0 }); newSeed(); };
   $('bMenu').onclick = () => stopGame();
   $('bMenuTop').onclick = () => togglePause();
   $('bSound').onclick = () => { Snd.on = !Snd.on; $('bSound').textContent = Snd.on ? '🔊' : '🔇'; Snd.unlock(); };

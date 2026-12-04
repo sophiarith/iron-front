@@ -1,51 +1,93 @@
 {
- "tank": {
-  "title": "Tank",
-  "author": "Zsky",
+ "a_bear": {
+  "title": "Running Brown Bear",
+  "author": "Google Data Arts Team",
   "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/7GG1xDtc8l"
+  "page": "https://poly.pizza/m/Coppphok4P"
  },
- "heavy": {
-  "title": "Tank",
+ "a_wolf": {
+  "title": "Wolf",
+  "author": "Quaternius",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/XU7oNeKShV"
+ },
+ "b_container": {
+  "title": "Container",
   "author": "KolosStudios",
   "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/egcLMSGiuA"
+  "page": "https://poly.pizza/m/CQMziXZfYh"
  },
- "jeep": {
-  "title": "Humvee",
-  "author": "madtrollstudio",
-  "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/Ebryot9iKM"
+ "b_dish": {
+  "title": "Satellite Dish",
+  "author": "Kenney",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/IDRrztoAMB"
  },
- "harvester": {
-  "title": "Truck",
-  "author": "Zsky",
+ "b_factory": {
+  "title": "Factory",
+  "author": "Poly by Google",
   "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/EWp0hGvZPV"
+  "page": "https://poly.pizza/m/2J7L2oILiwP"
  },
- "mlauncher": {
-  "title": "Light Tank",
-  "author": "Zsky",
-  "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/S1jUTRmAjD"
+ "b_gastank": {
+  "title": "Gas Tank",
+  "author": "Quaternius",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/RoCvKBGkoC"
  },
- "heli": {
-  "title": "Helicopter",
-  "author": "Zsky",
-  "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/hG2Qr0A3zR"
+ "b_office": {
+  "title": "Large Building",
+  "author": "Kenney",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/sxXonOmtct"
  },
- "jet": {
-  "title": "Jet",
-  "author": "jeremy",
+ "b_plant": {
+  "title": "Factory",
+  "author": "Poly by Google",
   "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/6fyLMORhgGK"
+  "page": "https://poly.pizza/m/fiTYyyiZXqF"
  },
- "gunboat": {
-  "title": "Military Boat",
-  "author": "Zsky",
+ "b_port": {
+  "title": "Shipping Port",
+  "author": "Quaternius",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/mJXJPCIkbM"
+ },
+ "b_pylon": {
+  "title": "Power Pylon",
+  "author": "Google Data Arts Team",
   "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/wouBxOe3CD"
+  "page": "https://poly.pizza/m/gpIZxirG4X"
+ },
+ "b_radar": {
+  "title": "Roof Radar",
+  "author": "Quaternius",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/V7XQDxF8JC"
+ },
+ "b_silos": {
+  "title": "Silos",
+  "author": "Poly by Google",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/cmFRkvRgpiv"
+ },
+ "b_tent": {
+  "title": "Survival Engine ",
+  "author": "Indie Marc",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/vQANVbSE0v"
+ },
+ "b_tower": {
+  "title": "TV Tower",
+  "author": "Quaternius",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/R8DtfW6Nx5"
+ },
+ "b_watertank": {
+  "title": "Water Tank",
+  "author": "Quaternius",
+  "licence": "CC0 1.0",
+  "page": "https://poly.pizza/m/XVB8vUbnZb"
  },
  "destroyer": {
   "title": "Simple Battleship",
@@ -53,11 +95,47 @@
   "licence": "CC-BY 3.0",
   "page": "https://poly.pizza/m/aYAmfkUYZjg"
  },
- "soldier2": {
-  "title": "Soldier",
+ "gunboat": {
+  "title": "Military Boat",
+  "author": "Zsky",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/wouBxOe3CD"
+ },
+ "harvester": {
+  "title": "Truck",
+  "author": "Zsky",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/EWp0hGvZPV"
+ },
+ "heavy": {
+  "title": "Tank",
   "author": "KolosStudios",
   "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/p0wFrzSVLS"
+  "page": "https://poly.pizza/m/egcLMSGiuA"
+ },
+ "heli": {
+  "title": "Helicopter",
+  "author": "Zsky",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/hG2Qr0A3zR"
+ },
+ "jeep": {
+  "title": "Humvee",
+  "author": "madtrollstudio",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/Ebryot9iKM"
+ },
+ "jet": {
+  "title": "Jet",
+  "author": "jeremy",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/6fyLMORhgGK"
+ },
+ "mlauncher": {
+  "title": "Light Tank",
+  "author": "Zsky",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/S1jUTRmAjD"
  },
  "pillbox": {
   "title": "Gatelng Gun Turret",
@@ -65,16 +143,28 @@
   "licence": "CC-BY 3.0",
   "page": "https://poly.pizza/m/T8ofhRSenf"
  },
- "turret": {
-  "title": "Gun Cannon Turret",
-  "author": "Zsky",
-  "licence": "CC-BY 3.0",
-  "page": "https://poly.pizza/m/rxgAVyYKh6"
- },
  "sam": {
   "title": "Missile Turret",
   "author": "Zsky",
   "licence": "CC-BY 3.0",
   "page": "https://poly.pizza/m/RqnAj5N9fL"
+ },
+ "soldier2": {
+  "title": "Soldier",
+  "author": "KolosStudios",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/p0wFrzSVLS"
+ },
+ "tank": {
+  "title": "Tank",
+  "author": "Zsky",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/7GG1xDtc8l"
+ },
+ "turret": {
+  "title": "Gun Cannon Turret",
+  "author": "Zsky",
+  "licence": "CC-BY 3.0",
+  "page": "https://poly.pizza/m/rxgAVyYKh6"
  }
 }

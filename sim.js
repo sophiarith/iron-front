@@ -21,6 +21,7 @@ const BUILDINGS = {
   sam:      { name: 'SAM Site',     w: 1, h: 1, cost: 750,  power: -25, hp: 500,  time: 8,  req: ['factory'],  sight: 10, weapon: 'sam' },
   airfield: { name: 'Airfield',     w: 3, h: 3, cost: 1500, power: -40, hp: 1000, time: 12, req: ['factory'],  sight: 6 },
   navalyard:{ name: 'Naval Yard',   w: 3, h: 3, cost: 1200, power: -30, hp: 1000, time: 12, req: ['factory'],  sight: 6, water: true, near: 9 },
+  radar:    { name: 'Radar Station', w: 2, h: 2, cost: 800,  power: -40, hp: 700,  time: 8,  req: ['power'],    sight: 12, radar: 34 },
   silo:     { name: 'Missile Silo', w: 2, h: 2, cost: 2500, power: -60, hp: 1000, time: 16, req: ['airfield'], sight: 5 },
 };
 const REPAIR_TIME = 20;     // seconds to repair a building from 0 to full
@@ -41,6 +42,10 @@ const UNITS = {
   gunboat:   { name: 'Gunboat',        cost: 700,  hp: 380, speed: 72, armor: 'ship', weapon: 'boatgun',  sight: 7,   time: 8,  from: 'navalyard', r: 13, cat: 'sea', move: 'sea', turn: 3 },
   destroyer: { name: 'Missile Destroyer', cost: 1800, hp: 950, speed: 44, armor: 'ship', weapon: 'shipmiss', sight: 8, time: 14, from: 'navalyard', r: 18, cat: 'sea', move: 'sea', turn: 1.6 },
 };
+// Wild animals: neutral team 2, spawned by random events, hunt the nearest unit of either player.
+UNITS.wolf = { name: 'Wolf', cost: 0, hp: 85, speed: 74, armor: 'inf', weapon: 'bite', sight: 9, time: 0, from: null, r: 7, cat: 'animal', bounty: 60 };
+UNITS.bear = { name: 'Bear', cost: 0, hp: 340, speed: 52, armor: 'light', weapon: 'maul', sight: 8, time: 0, from: null, r: 11, cat: 'animal', bounty: 180, turn: 5 };
+const ANIMAL = 2;
 const QUEUE_FROM = { inf: 'barracks', veh: 'factory', air: 'airfield', sea: 'navalyard' };
 
 // aa: can hit aircraft; ag: false = cannot hit ground or sea targets
@@ -54,6 +59,8 @@ const WEAPONS = {
   jmiss:   { dmg: 55, range: 5.5, cd: 1.8, type: 'missile', flight: 0.35, aa: true },
   shipmiss:{ dmg: 70, range: 9,   cd: 3.5, type: 'missile', flight: 0.9 },
   ssm:     { dmg: 80, range: 9.5, cd: 4.5, type: 'missile', flight: 1.0 },
+  bite:    { dmg: 13, range: 0.9, cd: 0.8, type: 'melee', aa: false },
+  maul:    { dmg: 42, range: 1.1, cd: 1.4, type: 'melee', aa: false },
   sam:     { dmg: 70, range: 9,   cd: 1.6, type: 'missile', flight: 0.5, aa: true, ag: false },
   cannon:  { dmg: 32, range: 5,   cd: 1.4, type: 'shell',  flight: 0.12 },
   hcannon: { dmg: 58, range: 5.5, cd: 1.8, type: 'shell',  flight: 0.12 },
@@ -64,6 +71,7 @@ const ARMOR = {
   bullet:  { inf: 1,    light: 0.5, heavy: 0.2,  bldg: 0.25, air: 0.45, ship: 0.3 },
   rocket:  { inf: 0.35, light: 1,   heavy: 1,    bldg: 0.75, air: 1.1,  ship: 0.9 },
   shell:   { inf: 0.45, light: 1,   heavy: 0.8,  bldg: 1,    air: 0,    ship: 0.85 },
+  melee:   { inf: 1,    light: 0.6, heavy: 0.3,  bldg: 0,    air: 0,    ship: 0 },
   missile: { inf: 0.5,  light: 1,   heavy: 0.95, bldg: 0.8,  air: 1.1,  ship: 1 },
 };
 const layerOf = type => (UNITS[type] && UNITS[type].move) || 'land';
@@ -281,8 +289,10 @@ function newTeam(id) {
 
 // ---------------------------------------------------------------- world
 class World {
-  constructor(seed, mapType) {
+  constructor(seed, mapType, opts) {
     this.seed = seed;
+    this.opts = opts || {};
+    this.animalT = 150 + (seed % 60); // first wildlife event after ~2.5 minutes
     this.map = genMap(seed, mapType);
     this.ents = []; this.byId = new Map(); this.nextId = 1; this.time = 0;
     this.bmap = new Int32Array(MAP_N);
@@ -782,6 +792,12 @@ class World {
   kill(e, byTeam) {
     if (e.dead) return;
     e.dead = true; e.hp = 0;
+    if (e.team === ANIMAL) {
+      const T = this.teams[byTeam];
+      if (T && UNITS[e.type].bounty) { T.credits += UNITS[e.type].bounty; this.note(byTeam, UNITS[e.type].name + ' killed: +$' + UNITS[e.type].bounty, null); }
+      this.fxOut.push({ k: 'die', x: e.x | 0, y: e.y | 0, s: 0.5 });
+      return;
+    }
     this.teams[e.team].stats.lost++;
     if (byTeam !== e.team && this.teams[byTeam]) this.teams[byTeam].stats.killed++;
     if (e.kind === 'b') {
@@ -803,6 +819,7 @@ class World {
     const d = UNITS[u.type];
     if (u.type === 'harvester') { this.updateHarvester(u, dt); this.moveUnit(u, dt); return; }
     if (d.fly) { this.updateJet(u, d, dt); return; }
+    if (u.team === ANIMAL) { this.updateAnimal(u, d, dt); return; }
     u.cool -= dt; u.scanT -= dt; u.repathT -= dt;
     let t = u.target ? this.byId.get(u.target) : null;
     if (u.target && (!t || t.dead)) {
@@ -842,6 +859,59 @@ class World {
       if ((u.order.t === 'move' || u.order.t === 'amove') && !u.path) u.order = { t: 'idle' };
     }
     this.moveUnit(u, dt);
+  }
+
+  // Animals hunt the nearest land unit (never buildings), otherwise roam toward the bases.
+  updateAnimal(u, d, dt) {
+    u.cool -= dt; u.scanT -= dt; u.repathT -= dt;
+    let t = u.target ? this.byId.get(u.target) : null;
+    if (t && (t.dead || t.L !== 'land' || this.distTo(u, t) > d.sight * TILE * 2)) { t = null; u.target = null; }
+    if (!t && u.scanT <= 0) {
+      u.scanT = 0.5;
+      let best = null, bd = d.sight * TILE;
+      for (const e of this.ents) {
+        if (e.dead || e.kind !== 'u' || e.team === ANIMAL || e.L !== 'land') continue;
+        const dd = this.distTo(u, e) - (UNITS[e.type].cat === 'inf' ? 40 : 0);
+        if (dd < bd) { bd = dd; best = e; }
+      }
+      if (best) { u.target = best.id; u.path = null; t = best; }
+    }
+    if (t) {
+      const W = WEAPONS[d.weapon], dist = this.distTo(u, t);
+      if (dist <= W.range * TILE) {
+        u.path = null; u.a = u.ta = Math.atan2(t.y - u.y, t.x - u.x);
+        if (u.cool <= 0) { u.cool = W.cd; this.fxOut.push({ k: 'bite', x1: u.x | 0, y1: u.y | 0, x2: t.x | 0, y2: t.y | 0 }); this.damage(t, W.dmg, 'melee', ANIMAL, u.id); }
+      } else if (!u.path || u.repathT <= 0) { u.repathT = 0.8; this.setPath(u, t.x, t.y); }
+    } else if (!u.path) {
+      u.roamT = (u.roamT || 0) - dt;
+      if (u.roamT <= 0) {
+        u.roamT = 4 + Math.random() * 5;
+        // drift toward a random player's base area so the event actually matters
+        const b = this.map.bases[Math.random() < 0.5 ? 0 : 1];
+        this.setPath(u, (b.x + 1.5 + (Math.random() - 0.5) * 24) * TILE, (b.y + 1.5 + (Math.random() - 0.5) * 24) * TILE);
+      }
+    }
+    this.moveUnit(u, dt);
+  }
+
+  spawnAnimals() {
+    const live = this.ents.filter(e => !e.dead && e.team === ANIMAL).length;
+    if (live > 10) return;
+    const bear = Math.random() < 0.35, type = bear ? 'bear' : 'wolf', n = bear ? 1 + (Math.random() < 0.4) : 3 + ((Math.random() * 3) | 0);
+    // a random passable spot near one of the map edges, away from both bases
+    for (let tries = 0; tries < 60; tries++) {
+      const side = (Math.random() * 4) | 0, k = 4 + Math.random() * (MAP_W - 8);
+      const tx = Math.floor(side === 0 ? k : side === 1 ? k : side === 2 ? 2 : MAP_W - 3), ty = Math.floor(side === 0 ? 2 : side === 1 ? MAP_H - 3 : k);
+      if (!this.passableT(tx, ty)) continue;
+      if (this.map.bases.some(b => Math.hypot(tx - b.x, ty - b.y) < 22)) continue;
+      for (let i = 0; i < n; i++) {
+        const p = this.nearestPassable(tx + ((i % 3) - 1), ty + ((i / 3) | 0), 4, tx, ty);
+        if (p >= 0) this.addUnit(type, ANIMAL, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE);
+      }
+      const msg = bear ? 'Warning: a wild bear is on the prowl!' : 'Warning: a wolf pack has been spotted!';
+      this.note(0, msg, 'alert'); this.note(1, msg, 'alert');
+      return;
+    }
   }
 
   // Jets never stop: they turn toward their goal and keep flying, circling when idle.
@@ -1075,7 +1145,7 @@ class World {
   // Idle, damaged units next to their own production building get patched up for a small fee.
   serviceUnits(dt) {
     for (const u of this.ents) {
-      if (u.dead || u.kind !== 'u' || u.hp >= u.maxHp || u.path || u.target) continue;
+      if (u.dead || u.kind !== 'u' || u.team === ANIMAL || u.hp >= u.maxHp || u.path || u.target) continue;
       if (this.time - u.lastHit < 4) continue;
       const d = UNITS[u.type], from = d.cat === 'veh' ? 'factory' : d.from;
       const b = this.nearestOwn(u, from);
@@ -1129,6 +1199,10 @@ class World {
     this.recalcT -= dt;
     if (this.recalcT <= 0) { this.recalcT = 1; this.recalc(); }
     for (const T of this.teams) this.updateProduction(T, dt);
+    if (this.opts.animals !== false && this.winner < 0) {
+      this.animalT -= dt;
+      if (this.animalT <= 0) { this.animalT = 110 + Math.random() * 90; this.spawnAnimals(); }
+    }
     this.repairT = (this.repairT || 0) - dt;
     if (this.repairT <= 0) { this.repairT = 0.5; this.serviceUnits(0.5); }
     for (const ai of this.ais) ai.update(dt);
@@ -1189,7 +1263,7 @@ class AI {
     T.incomeMult = this.D.inc; T.buildMult = this.D.build;
     if (world.time < 1) T.credits = Math.min(T.credits, this.D.credits);
     this.t = Math.random(); this.wave = this.D.wave; this.attackers = new Set(); this.placeFail = 0;
-    this.order = ['power', 'refinery', 'barracks', 'power', 'factory', 'pillbox', 'power', 'turret', 'refinery', 'power', 'sam', 'airfield',
+    this.order = ['power', 'refinery', 'barracks', 'power', 'factory', 'radar', 'pillbox', 'power', 'turret', 'refinery', 'power', 'sam', 'airfield',
       'power', 'navalyard', 'turret', 'power', 'sam', 'pillbox', 'power', 'silo'];
     this.noWater = 0;
     this.want = {}; // remembered unit choice per queue, so pricey units are saved for
@@ -1206,7 +1280,7 @@ class AI {
     const w = this.w, me = this.team, T = w.teams[me];
     const mine = [], enemy = [];
     for (const e of w.ents) { if (e.dead) continue; (e.team === me ? mine : enemy).push(e); }
-    if (!enemy.length || w.winner >= 0) return;
+    if (!enemy.some(e => e.team !== ANIMAL) || w.winner >= 0) return;
 
     // 1. Construction
     if (T.bprod && T.bprod.ready) {
@@ -1288,6 +1362,8 @@ class AI {
   }
 
   pickTarget(enemy, from) {
+    enemy = enemy.filter(e => e.team !== ANIMAL);
+    if (!enemy.length) return from;
     const bs = enemy.filter(e => e.kind === 'b');
     const list = bs.length ? bs : enemy;
     let best = list[0], bd = 1e12;
@@ -1350,7 +1426,7 @@ class AI {
 
 const IF = {
   TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP, SILO_TIME, NUKE_R,
-  BUILDINGS, UNITS, WEAPONS, ARMOR, TYPE_LIST, TYPE_IDX, World, AI, AI_LEVELS,
+  BUILDINGS, UNITS, WEAPONS, ARMOR, TYPE_LIST, TYPE_IDX, World, AI, AI_LEVELS, ANIMAL,
   angDiff, turnToward, mulberry32, genMap, canHit, MAPS,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = IF;

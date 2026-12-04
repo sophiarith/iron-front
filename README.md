@@ -38,22 +38,37 @@ After changing files on a live site, bump `CACHE` in `sw.js` so installed copies
 
 Ground textures in `tex/` are from [Poly Haven](https://polyhaven.com) and are CC0 (public domain).
 
-3D unit models in `models/` come from [Poly Pizza](https://poly.pizza). CC-BY 3.0 models require crediting their authors:
+3D models in `models/` (units, buildings, animals) come from [Poly Pizza](https://poly.pizza). CC-BY 3.0 models require crediting their authors:
 
 | File | Model | Author | Licence | Source |
 |---|---|---|---|---|
-| `tank.glb` | Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/7GG1xDtc8l |
-| `heavy.glb` | Tank | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/egcLMSGiuA |
-| `jeep.glb` | Humvee | madtrollstudio | CC-BY 3.0 | https://poly.pizza/m/Ebryot9iKM |
-| `harvester.glb` | Truck | Zsky | CC-BY 3.0 | https://poly.pizza/m/EWp0hGvZPV |
-| `mlauncher.glb` | Light Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/S1jUTRmAjD |
-| `heli.glb` | Helicopter | Zsky | CC-BY 3.0 | https://poly.pizza/m/hG2Qr0A3zR |
-| `jet.glb` | Jet | jeremy | CC-BY 3.0 | https://poly.pizza/m/6fyLMORhgGK |
-| `gunboat.glb` | Military Boat | Zsky | CC-BY 3.0 | https://poly.pizza/m/wouBxOe3CD |
+| `a_bear.glb` | Running Brown Bear | Google Data Arts Team | CC-BY 3.0 | https://poly.pizza/m/Coppphok4P |
+| `a_wolf.glb` | Wolf | Quaternius | CC0 1.0 | https://poly.pizza/m/XU7oNeKShV |
+| `b_container.glb` | Container | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/CQMziXZfYh |
+| `b_dish.glb` | Satellite Dish | Kenney | CC0 1.0 | https://poly.pizza/m/IDRrztoAMB |
+| `b_factory.glb` | Factory | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/2J7L2oILiwP |
+| `b_gastank.glb` | Gas Tank | Quaternius | CC0 1.0 | https://poly.pizza/m/RoCvKBGkoC |
+| `b_office.glb` | Large Building | Kenney | CC0 1.0 | https://poly.pizza/m/sxXonOmtct |
+| `b_plant.glb` | Factory | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/fiTYyyiZXqF |
+| `b_port.glb` | Shipping Port | Quaternius | CC0 1.0 | https://poly.pizza/m/mJXJPCIkbM |
+| `b_pylon.glb` | Power Pylon | Google Data Arts Team | CC-BY 3.0 | https://poly.pizza/m/gpIZxirG4X |
+| `b_radar.glb` | Roof Radar | Quaternius | CC0 1.0 | https://poly.pizza/m/V7XQDxF8JC |
+| `b_silos.glb` | Silos | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/cmFRkvRgpiv |
+| `b_tent.glb` | Survival Engine  | Indie Marc | CC-BY 3.0 | https://poly.pizza/m/vQANVbSE0v |
+| `b_tower.glb` | TV Tower | Quaternius | CC0 1.0 | https://poly.pizza/m/R8DtfW6Nx5 |
+| `b_watertank.glb` | Water Tank | Quaternius | CC0 1.0 | https://poly.pizza/m/XVB8vUbnZb |
 | `destroyer.glb` | Simple Battleship | Thomas de Rivaz | CC-BY 3.0 | https://poly.pizza/m/aYAmfkUYZjg |
-| `soldier2.glb` | Soldier | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/p0wFrzSVLS |
+| `gunboat.glb` | Military Boat | Zsky | CC-BY 3.0 | https://poly.pizza/m/wouBxOe3CD |
+| `harvester.glb` | Truck | Zsky | CC-BY 3.0 | https://poly.pizza/m/EWp0hGvZPV |
+| `heavy.glb` | Tank | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/egcLMSGiuA |
+| `heli.glb` | Helicopter | Zsky | CC-BY 3.0 | https://poly.pizza/m/hG2Qr0A3zR |
+| `jeep.glb` | Humvee | madtrollstudio | CC-BY 3.0 | https://poly.pizza/m/Ebryot9iKM |
+| `jet.glb` | Jet | jeremy | CC-BY 3.0 | https://poly.pizza/m/6fyLMORhgGK |
+| `mlauncher.glb` | Light Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/S1jUTRmAjD |
 | `pillbox.glb` | Gatelng Gun Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/T8ofhRSenf |
-| `turret.glb` | Gun Cannon Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/rxgAVyYKh6 |
 | `sam.glb` | Missile Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/RqnAj5N9fL |
+| `soldier2.glb` | Soldier | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/p0wFrzSVLS |
+| `tank.glb` | Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/7GG1xDtc8l |
+| `turret.glb` | Gun Cannon Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/rxgAVyYKh6 |
 
-Buildings, effects and anything else are made in code.
+Building pads, the airfield runway, the silo doors, effects and the fallback shapes are made in code.
