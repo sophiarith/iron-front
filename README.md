@@ -76,5 +76,10 @@ Ground textures in `tex/` are from [Poly Haven](https://polyhaven.com) and are C
 | `soldier2.glb` | Soldier | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/p0wFrzSVLS |
 | `tank.glb` | Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/7GG1xDtc8l |
 | `turret.glb` | Gun Cannon Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/rxgAVyYKh6 |
+| `a_scorpion.glb` | Scorpion | Google Data Arts Team | CC-BY 3.0 | https://poly.pizza/m/WCIGJcF4gm |
+| `a_croc.glb` | Crocodile | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/2an6E2WjW3z |
+| `a_tiger.glb` | Tiger | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/5A3w06FXUup |
+| `a_hyena.glb` | Hyena | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/1oHM48-dY6O |
+| `a_boar.glb` | Boar | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/57fSWum6F1P |
 
 Building pads, the airfield runway, the silo doors, effects and the fallback shapes are made in code.

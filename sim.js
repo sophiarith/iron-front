@@ -45,6 +45,21 @@ const UNITS = {
 // Wild animals: neutral team 2, spawned by random events, hunt the nearest unit of either player.
 UNITS.wolf = { name: 'Wolf', cost: 0, hp: 85, speed: 74, armor: 'inf', weapon: 'bite', sight: 9, time: 0, from: null, r: 7, cat: 'animal', bounty: 60 };
 UNITS.bear = { name: 'Bear', cost: 0, hp: 340, speed: 52, armor: 'light', weapon: 'maul', sight: 8, time: 0, from: null, r: 11, cat: 'animal', bounty: 180, turn: 5 };
+UNITS.awolf = { name: 'Arctic Wolf', cost: 0, hp: 95, speed: 74, armor: 'inf', weapon: 'bite', sight: 9, time: 0, from: null, r: 7, cat: 'animal', bounty: 65 };
+UNITS.pbear = { name: 'Polar Bear', cost: 0, hp: 400, speed: 50, armor: 'light', weapon: 'maul', sight: 8, time: 0, from: null, r: 12, cat: 'animal', bounty: 200, turn: 5 };
+UNITS.scorpion = { name: 'Giant Scorpion', cost: 0, hp: 130, speed: 44, armor: 'light', weapon: 'sting', sight: 7, time: 0, from: null, r: 9, cat: 'animal', bounty: 90 };
+UNITS.hyena = { name: 'Hyena', cost: 0, hp: 70, speed: 82, armor: 'inf', weapon: 'bite', sight: 9, time: 0, from: null, r: 7, cat: 'animal', bounty: 50 };
+UNITS.croc = { name: 'Crocodile', cost: 0, hp: 280, speed: 40, armor: 'light', weapon: 'chomp', sight: 6, time: 0, from: null, r: 12, cat: 'animal', bounty: 150, turn: 4 };
+UNITS.tiger = { name: 'Tiger', cost: 0, hp: 190, speed: 88, armor: 'inf', weapon: 'claw', sight: 9, time: 0, from: null, r: 10, cat: 'animal', bounty: 120 };
+UNITS.boar = { name: 'Wild Boar', cost: 0, hp: 140, speed: 66, armor: 'light', weapon: 'gore', sight: 7, time: 0, from: null, r: 9, cat: 'animal', bounty: 70 };
+// which wildlife appears on each map: [type, min, max, spawn-by-water?, warning]
+const WILDLIFE = {
+  temperate: [['wolf', 3, 5, false, 'a wolf pack has been spotted!'], ['bear', 1, 2, false, 'a wild bear is on the prowl!']],
+  tropical: [['croc', 1, 2, true, 'crocodiles are coming out of the water!'], ['tiger', 1, 2, false, 'a tiger is hunting near the jungle!']],
+  desert: [['scorpion', 2, 4, false, 'giant scorpions are crawling in!'], ['hyena', 3, 5, false, 'a hyena pack is closing in!']],
+  snow: [['awolf', 3, 5, false, 'an arctic wolf pack has been spotted!'], ['pbear', 1, 2, false, 'a polar bear is on the prowl!']],
+  autumn: [['boar', 2, 4, false, 'a herd of wild boar is charging!'], ['bear', 1, 2, false, 'a wild bear is on the prowl!']],
+};
 const ANIMAL = 2;
 const QUEUE_FROM = { inf: 'barracks', veh: 'factory', air: 'airfield', sea: 'navalyard' };
 
@@ -61,6 +76,10 @@ const WEAPONS = {
   ssm:     { dmg: 80, range: 9.5, cd: 4.5, type: 'missile', flight: 1.0 },
   bite:    { dmg: 13, range: 0.9, cd: 0.8, type: 'melee', aa: false },
   maul:    { dmg: 42, range: 1.1, cd: 1.4, type: 'melee', aa: false },
+  sting:   { dmg: 24, range: 1.0, cd: 1.0, type: 'melee', aa: false },
+  chomp:   { dmg: 50, range: 1.2, cd: 1.8, type: 'melee', aa: false },
+  claw:    { dmg: 28, range: 1.0, cd: 0.9, type: 'melee', aa: false },
+  gore:    { dmg: 20, range: 0.9, cd: 1.0, type: 'melee', aa: false },
   sam:     { dmg: 70, range: 9,   cd: 1.6, type: 'missile', flight: 0.5, aa: true, ag: false },
   cannon:  { dmg: 32, range: 5,   cd: 1.4, type: 'shell',  flight: 0.12 },
   hcannon: { dmg: 58, range: 5.5, cd: 1.8, type: 'shell',  flight: 0.12 },
@@ -903,18 +922,25 @@ class World {
   spawnAnimals() {
     const live = this.ents.filter(e => !e.dead && e.team === ANIMAL).length;
     if (live > 10) return;
-    const bear = Math.random() < 0.35, type = bear ? 'bear' : 'wolf', n = bear ? 1 + (Math.random() < 0.4) : 3 + ((Math.random() * 3) | 0);
-    // a random passable spot near one of the map edges, away from both bases
-    for (let tries = 0; tries < 60; tries++) {
-      const side = (Math.random() * 4) | 0, k = 4 + Math.random() * (MAP_W - 8);
-      const tx = Math.floor(side === 0 ? k : side === 1 ? k : side === 2 ? 2 : MAP_W - 3), ty = Math.floor(side === 0 ? 2 : side === 1 ? MAP_H - 3 : k);
+    const kinds = WILDLIFE[this.map.theme] || WILDLIFE.temperate;
+    const [type, lo, hi, byWater, warn] = kinds[Math.random() < 0.6 ? 0 : 1];
+    const n = lo + ((Math.random() * (hi - lo + 1)) | 0);
+    // a random passable spot near a map edge (or a shore for crocodiles), away from both bases
+    for (let tries = 0; tries < 120; tries++) {
+      let tx, ty;
+      if (byWater) { tx = 4 + ((Math.random() * (MAP_W - 8)) | 0); ty = 4 + ((Math.random() * (MAP_H - 8)) | 0); }
+      else {
+        const side = (Math.random() * 4) | 0, k = 4 + Math.random() * (MAP_W - 8);
+        tx = Math.floor(side === 0 ? k : side === 1 ? k : side === 2 ? 2 : MAP_W - 3); ty = Math.floor(side === 0 ? 2 : side === 1 ? MAP_H - 3 : k);
+      }
       if (!this.passableT(tx, ty)) continue;
+      if (byWater && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => this.map.terrain[(ty + dy) * MAP_W + tx + dx] === WATER)) continue;
       if (this.map.bases.some(b => Math.hypot(tx - b.x, ty - b.y) < 22)) continue;
       for (let i = 0; i < n; i++) {
         const p = this.nearestPassable(tx + ((i % 3) - 1), ty + ((i / 3) | 0), 4, tx, ty);
         if (p >= 0) this.addUnit(type, ANIMAL, (p % MAP_W + 0.5) * TILE, (((p / MAP_W) | 0) + 0.5) * TILE);
       }
-      const msg = bear ? 'Warning: a wild bear is on the prowl!' : 'Warning: a wolf pack has been spotted!';
+      const msg = 'Warning: ' + warn;
       this.note(0, msg, 'alert'); this.note(1, msg, 'alert');
       return;
     }

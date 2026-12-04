@@ -536,6 +536,13 @@ const MODEL_DEF = {
   sam: { file: 'sam', len: 28, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.32] },
   wolf: { file: 'a_wolf', len: 19, yaw: Math.PI / 2, animal: true, skinned: true, bright: [1.9, 1.85, 1.75] },
   bear: { file: 'a_bear', len: 28, yaw: Math.PI / 2, animal: true },
+  awolf: { file: 'a_wolf', len: 19, yaw: Math.PI / 2, animal: true, skinned: true, paint: [0.86, 0.88, 0.9] },
+  pbear: { file: 'a_bear', len: 31, yaw: Math.PI / 2, animal: true, paint: [0.93, 0.92, 0.86] },
+  scorpion: { file: 'a_scorpion', len: 18, yaw: Math.PI / 2, animal: true, bright: [2.6, 1.9, 1.15] },
+  croc: { file: 'a_croc', len: 36, yaw: Math.PI / 2, animal: true, gait: 'crawl' },
+  tiger: { file: 'a_tiger', len: 29, yaw: Math.PI / 2, animal: true, gait: 'run' },
+  hyena: { file: 'a_hyena', len: 20, yaw: Math.PI / 2, animal: true, gait: 'run' },
+  boar: { file: 'a_boar', len: 20, yaw: Math.PI / 2, animal: true, gait: 'run' },
 };
 // Buildings: a concrete pad drawn in code + real models placed on it (x/z in px from the centre, front = +z).
 // len = longest horizontal size, h = height; along = rotate so the long side runs east-west; top = stand on part #n.
@@ -571,11 +578,12 @@ function loadModels() {
 }
 const teamMats = new Map();
 function teamMat(orig, team, d) {
-  const key = orig.uuid + ':' + team;
+  const key = orig.uuid + ':' + team + ':' + [d.paint, d.bright, d.recolor, d.bld ? 'b' : '', d.anim ? 'a' : ''].join('|');
   let m = teamMats.get(key);
   if (m) return m;
   m = orig.clone();
   if (d.recolor) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.lerp(new THREE.Color(d.recolor[0] * l * 2.2, d.recolor[1] * l * 2.2, d.recolor[2] * l * 2.2), 0.8); }
+  if (d.paint) { const l = Math.max(0.35, Math.min(1, (m.color.r + m.color.g + m.color.b) / 1.2 + 0.45)); m.color.setRGB(d.paint[0] * l, d.paint[1] * l, d.paint[2] * l); m.map = null; m.vertexColors = false; }
   if (d.bright) { m.color.r = Math.max(m.color.r, 0.12) * d.bright[0]; m.color.g = Math.max(m.color.g, 0.12) * d.bright[1]; m.color.b = Math.max(m.color.b, 0.12) * d.bright[2]; }
   if (TINT[team]) m.color.lerp(m.color.clone().multiply(TINT[team]), d.bld ? 0.18 : d.anim ? 0.6 : 0.55);
   if (m.metalness !== undefined) { m.metalness = Math.min(m.metalness, 0.35); m.roughness = Math.max(m.roughness, 0.5); }
@@ -598,6 +606,7 @@ function realModel(type, team) {
   piv.position.y = -sz.y * k * (d.sink || 0);
   root.add(piv);
   const r = { obj: root, real: true, piv, h: sz.y * k };
+  if (d.animal && !t.animations.length) { r.inf = true; r.animal = true; r.gait = d.gait || 'run'; r.phase = Math.random() * 6; return r; }
   if (d.animal) {
     r.mixer = new THREE.AnimationMixer(o);
     const clip = n => t.animations.find(a => a.name.toLowerCase().indexOf(n) >= 0);
@@ -726,8 +735,8 @@ function makeModel(type, team) {
     case 'tank': return mTank(team, false);
     case 'heavy': return mTank(team, true);
     case 'harvester': return mHarv(team);
-    case 'wolf': case 'bear': {
-      const big = type === 'bear', c0 = big ? 0x5a3e28 : 0x7a7a74;
+    case 'wolf': case 'bear': case 'awolf': case 'pbear': case 'scorpion': case 'croc': case 'tiger': case 'hyena': case 'boar': {
+      const big = /bear|croc/.test(type), c0 = { bear: 0x5a3e28, pbear: 0xe8e8e0, awolf: 0xd8dade, scorpion: 0x4a3a24, croc: 0x3e4a2a, tiger: 0xd07a28, hyena: 0x8a7050, boar: 0x4a3e34 }[type] || 0x7a7a74;
       const g = new THREE.Group();
       g.add(mesh(G('ani' + type, () => new MB().box(12, 5, 5, c0, 0, 4, 0).box(5, 4, 4, c0, 7, 6, 0).box(2, 4, 1.5, c0, 4, 0, 1.6).box(2, 4, 1.5, c0, 4, 0, -1.6)
         .box(2, 4, 1.5, c0, -4, 0, 1.6).box(2, 4, 1.5, c0, -4, 0, -1.6))));
@@ -1754,7 +1763,8 @@ function syncEnts(dt, t) {
   }
   for (const [id, r] of ents3) {
     if (r.f === frameNo) continue;
-    if (r.obj.visible && r.kind === 'u' && r.type !== 'rifle' && r.type !== 'rocket') toWreck(r);
+    if (r.obj.visible && r.animal) { if (r.sel) r.sel.visible = false; r.obj.traverse(m => { if (m.isMesh && m.material && m.material.color === undefined) m.visible = false; }); wrecks.push({ o: r.obj, t: 0, mode: 'corpse', mixer: r.mixer }); }
+    else if (r.obj.visible && r.kind === 'u' && r.type !== 'rifle' && r.type !== 'rocket') toWreck(r);
     else scene.remove(r.obj);
     ents3.delete(id);
   }
@@ -1771,6 +1781,13 @@ function syncEnts(dt, t) {
         if (wr.mode === 'sink') splash(p.x, p.z, 1.4); else explosion(p.x, p.z, 0.9);
         wr.o.rotation.x = 0.4;
       }
+      continue;
+    }
+    if (wr.mode === 'corpse') {
+      const k = Math.min(1, wr.t / 0.5);
+      wr.o.rotation.order = 'YXZ'; wr.o.rotation.x = k * 1.45;
+      if (wr.t > 3) p.y -= dt * 6;
+      if (wr.t > 5) { scene.remove(wr.o); wrecks.splice(i, 1); }
       continue;
     }
     if (wr.mode === 'sink') {
@@ -1810,11 +1827,24 @@ function updUnit(r, e, dt) {
   }
   r.la = e.a;
   o.rotation.y = -(r.real && !r.turret && !r.inf && e.ta !== undefined ? e.ta : e.a);
-  if (r.real && r.piv) r.piv.position.x = -r.recoil * 1.5;
+  if (r.real && r.piv) r.piv.position.x = r.animal ? r.recoil * 4 : -r.recoil * 1.5; // animals lunge forward when they bite
   if (r.mixer) {
-    const want = sp > 3 ? r.acts.run : r.recoil > 0.35 ? r.acts.shoot : r.acts.aim;
-    if (want && want !== r.cur) { r.cur.fadeOut(0.18); want.reset().fadeIn(0.18).play(); r.cur = want; }
+    if (r.acts.aim === r.acts.run) {
+      // single-clip animals (bear, scorpion): play the clip while moving or biting, nearly freeze it when standing
+      r.acts.run.timeScale = sp > 3 || r.recoil > 0.3 ? Math.min(1.6, 0.6 + sp / 60) : 0.08;
+    } else {
+      const want = sp > 3 ? r.acts.run : r.recoil > 0.35 ? r.acts.shoot : r.acts.aim;
+      if (want && want !== r.cur) { r.cur.fadeOut(0.18); want.reset().fadeIn(0.18).play(); r.cur = want; }
+    }
     if (nearView(e.x, e.y)) r.mixer.update(dt);
+  }
+  if (r.gait) {
+    // static models: bounding run / side-to-side crawl
+    const mv = sp > 3;
+    r.phase += dt * (mv ? (r.gait === 'crawl' ? 7 : 11) : 1.5);
+    const k = mv ? 1 : 0.15;
+    if (r.gait === 'crawl') { o.rotation.order = 'YXZ'; o.rotation.x = Math.sin(r.phase) * 0.12 * k; r.piv.position.y = 0; }
+    else { r.piv.position.y = Math.abs(Math.sin(r.phase)) * 1.6 * k; o.rotation.z = Math.sin(r.phase) * 0.09 * k - r.recoil * 0.25; }
   }
   r.lx = e.x; r.ly = e.y;
   if (r.rotor) {
