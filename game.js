@@ -245,7 +245,9 @@ function toast(text, kind) {
   const el = $('toast');
   const d = document.createElement('div');
   d.className = 'tmsg' + (kind ? ' ' + kind : '');
-  d.textContent = text;
+  const ic = document.createElement('span'); ic.className = 'ic'; ic.textContent = kind === 'bad' ? '⚠️' : kind === 'good' ? '✅' : 'ℹ️';
+  const tx = document.createElement('span'); tx.textContent = text;
+  d.appendChild(ic); d.appendChild(tx);
   el.appendChild(d);
   while (el.children.length > 3) el.removeChild(el.firstChild);
   setTimeout(() => d.classList.add('fade'), 2200);
@@ -327,9 +329,12 @@ function render(dt) {
     else { p = R3D.toScreen(e.x, e.y, unitTop(e) + 5); bw = Math.max(16, (e.r * 2 + 6) * z); }
     if (p.z > 1 || p.x < -60 || p.x > VW + 60 || p.y < -20 || p.y > VH + 20) continue;
     const hp = clamp(e.hp / e.maxHp, 0, 1), x = Math.round(p.x - bw / 2), y = Math.round(p.y);
+    e._trail = e._trail === undefined || e._trail < hp ? hp : Math.max(hp, e._trail - dt * 0.45);
     g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(x - 1, y - 1, bw + 2, 6);
+    if (e._trail > hp) { g.fillStyle = 'rgba(255,240,200,.85)'; g.fillRect(x + bw * hp, y, bw * (e._trail - hp), 4); }
     g.fillStyle = hp > 0.6 ? '#4be06a' : hp > 0.3 ? '#f0c43a' : '#f0503a';
     g.fillRect(x, y, bw * hp, 4);
+    g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(x, y, bw * hp, 1);
   }
   g.font = 'bold 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const k in S.groups) for (const e of groupUnits(k)) {
@@ -559,6 +564,7 @@ function setupInput() {
   view.addEventListener('contextmenu', e => e.preventDefault());
   view.addEventListener('pointerdown', e => {
     Snd.unlock();
+    S.fling = null; S.zoomTo = null;
     try { view.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const p = rel(e);
     ptrs.set(e.pointerId, { x: p.x, y: p.y });
@@ -594,6 +600,12 @@ function setupInput() {
     if (drag.mode === 'pan') {
       const g = R3D.groundAt(p.x, p.y, 0, { x: drag.cx, y: drag.cy, z: S.cam.z });
       S.cam.x = drag.cx + drag.g0.x - g.x; S.cam.y = drag.cy + drag.g0.y - g.y; clampCam();
+      const now = performance.now();
+      if (drag.lt) {
+        const k = (now - drag.lt) / 1000;
+        if (k > 0.004) { drag.vx = 0.6 * (drag.vx || 0) + 0.4 * (S.cam.x - drag.lcx) / k; drag.vy = 0.6 * (drag.vy || 0) + 0.4 * (S.cam.y - drag.lcy) / k; }
+      }
+      drag.lcx = S.cam.x; drag.lcy = S.cam.y; drag.lt = now;
     }
     else if (drag.mode === 'box') S.box = { x0: drag.sx, y0: drag.sy, x1: p.x, y1: p.y };
     else if (drag.mode === 'ghost') S.ghost = screenToWorld(p.x, p.y);
@@ -605,6 +617,7 @@ function setupInput() {
     const d = drag; drag = null;
     if (cancelled) { S.box = null; return; }
     if (d.mode === 'box') { if (S.box) finishBox(d.shift); S.box = null; return; }
+    if (d.mode === 'pan' && d.lt && performance.now() - d.lt < 90 && Math.hypot(d.vx || 0, d.vy || 0) > 80) S.fling = { vx: d.vx, vy: d.vy };
     if (d.mode === 'ghost') return; // finger released: ghost stays, tap again or press Place
     if (d.mode) return;
     const p = rel(e);
@@ -616,7 +629,8 @@ function setupInput() {
   view.addEventListener('wheel', e => {
     e.preventDefault();
     const p = rel(e);
-    zoomAt(p.x, p.y, S.cam.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+    const base = S.zoomTo ? S.zoomTo.z : S.cam.z;
+    S.zoomTo = { z: clamp(base * (e.deltaY < 0 ? 1.15 : 1 / 1.15), ZMIN, ZMAX), x: p.x, y: p.y };
   }, { passive: false });
 
   // minimap
@@ -708,6 +722,16 @@ function sellSelected() {
   S.sel.clear();
 }
 function updateCamera(dt) {
+  if (S.zoomTo) {
+    const nz = S.cam.z + (S.zoomTo.z - S.cam.z) * Math.min(1, dt * 12);
+    zoomAt(S.zoomTo.x, S.zoomTo.y, Math.abs(nz - S.zoomTo.z) < 0.002 ? S.zoomTo.z : nz);
+    if (S.cam.z === S.zoomTo.z) S.zoomTo = null;
+  }
+  if (S.fling) {
+    S.cam.x += S.fling.vx * dt; S.cam.y += S.fling.vy * dt; clampCam();
+    const k = Math.exp(-dt * 4.5); S.fling.vx *= k; S.fling.vy *= k;
+    if (Math.hypot(S.fling.vx, S.fling.vy) < 15) S.fling = null;
+  }
   const sp = 800 / S.cam.z * dt;
   let dx = 0, dy = 0;
   if (S.keys.ArrowLeft) dx -= sp; if (S.keys.ArrowRight) dx += sp;
@@ -784,9 +808,17 @@ function onBuildBtn(type) {
 }
 function updateSidebar() {
   const T = myT();
-  $('credits').textContent = '$' + Math.floor(T.credits);
+  // money counter glides to the real value and flashes on income / spending
+  const real = Math.floor(T.credits);
+  if (S.dispCr === undefined || Math.abs(real - S.dispCr) > 20000) S.dispCr = real;
+  if (S.lastCr !== undefined && real !== S.lastCr) {
+    const c = $('credits'); c.classList.remove('up', 'down'); c.classList.add(real > S.lastCr ? 'up' : 'down');
+    clearTimeout(S.crT); S.crT = setTimeout(() => c.classList.remove('up', 'down'), 450);
+  }
+  S.lastCr = real;
   const low = T.powerUse > T.powerProd;
-  $('power').textContent = `⚡ ${T.powerProd}/${T.powerUse}`;
+  $('powerTxt').textContent = `⚡ ${T.powerProd}/${T.powerUse}`;
+  $('power').querySelector('.pbar i').style.width = (T.powerProd ? Math.min(100, T.powerUse / T.powerProd * 100) : 100) + '%';
   $('power').classList.toggle('bad', low);
   for (const type in btns) {
     const b = btns[type], lock = lockReason(type);
@@ -807,6 +839,7 @@ function updateSidebar() {
     b.classList.toggle('ready', ready);
     b.classList.toggle('active', active);
     b.querySelector('.prog').style.height = (active ? prog * 100 : 0) + '%';
+    b.style.setProperty('--p', (active ? (ready ? 100 : prog * 100) : 0) + '%');
     const badge = b.querySelector('.badge');
     badge.textContent = ready ? 'READY' : count > 1 ? count : count === 1 ? '1' : '';
     badge.style.display = (ready || count) ? '' : 'none';
@@ -853,17 +886,20 @@ function updateSelInfo() {
     if (e.type === 'harvester') extra = `<div class="dim">Ore: ${Math.round((e.cargo || 0) / HARV_CAP * 100)}%</div>`;
     if (e.team === S.myTeam && e.type === 'spy') extra = '<div class="dim">Hidden from enemy units unless very close. Tap an enemy building to infiltrate it: reveals enemy forces (Radar: longer, Power Plant: also cuts power).</div>';
     if (e.team === S.myTeam && e.type === 'thief') extra = '<div class="dim">Tap an enemy Ore Refinery (steals 50% of their credits) or HQ (30%).</div>';
-    const sell = e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq' ? `<button class="sm" id="bSell">Sell +${Math.round(def.cost * 0.5 * e.hp / e.maxHp)}</button>` : '';
+    const sell = e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq' ? `<button class="sm" id="bSell">Sell +$${Math.round(def.cost * 0.5 * e.hp / e.maxHp)}</button>` : '';
     const fix = e.kind === 'b' && e.team === S.myTeam && (e.hp < e.maxHp || e.rep) ? `<button class="sm${e.rep ? ' on' : ''}" id="bRepair">🔧 ${e.rep ? 'Repairing…' : 'Repair'}</button>` : '';
     const rk = e.rank ? ' <span style="color:#ffd34a">' + '★'.repeat(e.rank) + ' ' + window.IF.RANKS[e.rank] + '</span>' : '';
-    el.innerHTML = `<div class="sname">${def.name}${rk}${e.team !== S.myTeam ? ' <span class="bad">(enemy)</span>' : ''}</div><div class="hpbar"><i style="width:${p}%"></i></div>${extra}<div class="btns">${fix}${sell}</div>`;
+    el.innerHTML = `<div class="selrow"><span class="pic"></span><div class="sx"><div class="sname">${def.name}${rk}${e.team !== S.myTeam ? ' <span class="bad">(enemy)</span>' : ''}</div><div class="hpbar ${p < 30 ? 'low' : p < 60 ? 'mid' : ''}"><i style="width:${p}%"></i></div></div></div>${extra}<div class="btns">${fix}${sell}</div>`;
+    try { el.querySelector('.pic').replaceWith(R3D.icon(e.type, e.team === 2 ? 1 : e.team)); } catch (err) { /* no icon */ }
     const sb = $('bSell'); if (sb) sb.onclick = () => { sellSelected(); };
     const rb = $('bRepair'); if (rb) rb.onclick = () => { repairSelected(); };
     return;
   }
   const counts = {};
   for (const e of items) counts[e.type] = (counts[e.type] || 0) + 1;
-  el.innerHTML = `<div class="sname">${items.length} selected</div><div class="dim">${Object.entries(counts).map(([t, n]) => `${(UNITS[t] || BUILDINGS[t]).name} ×${n}`).join('<br>')}</div>`;
+  el.innerHTML = `<div class="sname">${items.length} selected</div><div class="dim">${Object.entries(counts).map(([t, n]) => `${(UNITS[t] || BUILDINGS[t]).name} ×${n}`).join('<br>')}</div><div class="selmini"></div>`;
+  const mini = el.querySelector('.selmini');
+  for (const t of Object.keys(counts).slice(0, 8)) { try { mini.appendChild(R3D.icon(t, S.myTeam)); } catch (err) { /* no icon */ } }
 }
 
 /* ============================================================ networking (PeerJS / WebRTC) */
@@ -1053,7 +1089,7 @@ function startGame(opts) {
     }
     if (S.mode === 'offline' && S.diff !== 'hard') S.world.teams[0].credits += S.diff === 'easy' ? 1500 : 500; // head start vs easier AI
   }
-  S.saveT = 20; S.recorded = false;
+  S.saveT = 20; S.recorded = false; S.dispCr = undefined; S.lastCr = undefined; S.crTxt = '';
   S.sel.clear(); S.groups = {}; S.netFx = []; S.netNotes = [];
   S.vis.fill(0); S.explored.fill(0);
   if (save && save.explored) { try { const bin = atob(save.explored); for (let i = 0; i < MAP_N && i < bin.length; i++) S.explored[i] = bin.charCodeAt(i); } catch (e) { /* ignore */ } }
@@ -1287,6 +1323,25 @@ function showOver(title, sub, win) {
   $('overTitle').textContent = title;
   $('overTitle').className = win === true ? 'good' : win === false ? 'bad' : '';
   $('overSub').textContent = sub;
+  const old = document.querySelector('#over .burst'); if (old) old.remove();
+  if (win === true) {
+    const bu = document.createElement('div'); bu.className = 'burst';
+    const cols = ['#f2b233', '#3fd36b', '#3d8bff', '#ffffff', '#ff8a4a'];
+    for (let i = 0; i < 46; i++) {
+      const p = document.createElement('i'), a = Math.random() * Math.PI * 2, r = 90 + Math.random() * 190;
+      p.style.setProperty('--dx', Math.cos(a) * r + 'px'); p.style.setProperty('--dy', Math.sin(a) * r * 0.7 + 60 + 'px');
+      p.style.background = cols[i % cols.length]; p.style.animationDelay = Math.random() * 0.25 + 's';
+      bu.appendChild(p);
+    }
+    document.querySelector('#over .card').appendChild(bu);
+  }
+  setTimeout(() => {
+    for (const b of document.querySelectorAll('#overStats b')) {
+      const pre = b.textContent.startsWith('$') ? '$' : '', end = +b.textContent.replace('$', '') || 0, t0 = performance.now();
+      const step = now => { const k = Math.min(1, (now - t0) / 900); b.textContent = pre + Math.round(end * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+      b.textContent = pre + '0'; requestAnimationFrame(step);
+    }
+  }, 0);
   $('overStats').innerHTML = `<div><b>${st.built}</b><span>built</span></div><div><b>${st.killed}</b><span>destroyed</span></div><div><b>${st.lost}</b><span>lost</span></div><div><b>$${st.harvested}</b><span>harvested</span></div>`;
   $('bAgain').classList.toggle('hidden', S.mode !== 'offline' || !!S.mission);
   const mi = S.mission ? MISSIONS().indexOf(S.mission.def) : -1, next = mi >= 0 && win === true ? MISSIONS()[mi + 1] : null;
@@ -1364,6 +1419,13 @@ function frame(ts) {
   }
   S.missT = (S.missT || 0) - dt;
   if (S.missT <= 0 && S.mission) { S.missT = 0.5; missionTick(); }
+  if (S.dispCr !== undefined && !S.demo) {
+    const real = Math.floor(myT().credits);
+    S.dispCr += (real - S.dispCr) * Math.min(1, dt * 8);
+    if (Math.abs(real - S.dispCr) < 1) S.dispCr = real;
+    const txt = '$' + Math.round(S.dispCr);
+    if (txt !== S.crTxt) { S.crTxt = txt; $('credits').textContent = txt; }
+  }
   S.saveT -= dt;
   if (S.saveT <= 0) { S.saveT = 20; saveGame(); }
   S.uiT -= dt;

@@ -135,7 +135,7 @@ function makeMaterials() {
   MAT.ore = fogify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.45, emissive: 0x4a2c00, emissiveIntensity: 0.6, flatShading: true }));
   MAT.boulder = fogify(new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.95, metalness: 0, flatShading: true }));
   MAT.tree = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
-  MAT.selG = new THREE.MeshBasicMaterial({ color: 0x6dff8a, transparent: true, opacity: 0.9, depthWrite: false });
+  MAT.selG = new THREE.MeshBasicMaterial({ color: 0x6dff8a, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
   MAT.selR = new THREE.MeshBasicMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.9, depthWrite: false });
   MAT.ok = new THREE.MeshBasicMaterial({ color: 0x50ff78, transparent: true, opacity: 0.3, depthWrite: false });
   MAT.bad = new THREE.MeshBasicMaterial({ color: 0xff4636, transparent: true, opacity: 0.4, depthWrite: false });
@@ -1630,10 +1630,18 @@ function fx(f) {
   }
 }
 function marker(x, y, col) {
-  const m = new THREE.Mesh(G('ring', () => new MB().add(new THREE.RingGeometry(0.82, 1, 32).rotateX(-Math.PI / 2), 0xffffff)),
-    new THREE.MeshBasicMaterial({ color: col, transparent: true, depthWrite: false }));
-  m.position.set(x, heightAt(x, y) + 0.8, y); m.renderOrder = 5;
-  scene.add(m); markers.push({ m, t: 0 });
+  const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, depthWrite: false, toneMapped: false });
+  const m = new THREE.Mesh(G('ring', () => new MB().add(new THREE.RingGeometry(0.82, 1, 32).rotateX(-Math.PI / 2), 0xffffff)), mat);
+  const gy = Math.max(WATER_Y, heightAt(x, y)) + 0.8;
+  m.position.set(x, gy, y); m.renderOrder = 5;
+  scene.add(m);
+  const attack = /^#ff4/i.test(col) || /^#ff7/i.test(col);
+  const icon = new THREE.Mesh(attack
+    ? G('xhair', () => new MB().box(1, 0.1, 0.18, 0xffffff, 0, 0, 0).box(0.18, 0.1, 1, 0xffffff, 0, 0, 0).add(new THREE.RingGeometry(0.32, 0.42, 20).rotateX(-Math.PI / 2), 0xffffff, 0, 0.05, 0))
+    : G('arrow', () => new MB().add(new THREE.ConeGeometry(0.5, 1.1, 4), 0xffffff, 0, 0, 0, Math.PI, 0, 0)), mat);
+  icon.position.set(x, gy + (attack ? 0.4 : 9), y); icon.renderOrder = 5;
+  scene.add(icon);
+  markers.push({ m, icon, t: 0, attack, gy });
 }
 function updateFx(dt) {
   const tp = tracer.geometry.attributes.position, tc = tracer.geometry.attributes.color;
@@ -1682,9 +1690,14 @@ function updateFx(dt) {
   tracer.geometry.setDrawRange(0, n); tp.needsUpdate = tc.needsUpdate = true;
   for (let i = markers.length - 1; i >= 0; i--) {
     const m = markers[i]; m.t += dt;
-    const p = m.t / 0.5;
-    if (p >= 1) { scene.remove(m.m); m.m.material.dispose(); markers.splice(i, 1); continue; }
-    m.m.scale.setScalar(16 * (1 - p) + 4); m.m.material.opacity = 1 - p;
+    const p = m.t / 0.8;
+    if (p >= 1) { scene.remove(m.m); if (m.icon) scene.remove(m.icon); m.m.material.dispose(); markers.splice(i, 1); continue; }
+    const q = Math.min(1, p / 0.6);
+    m.m.scale.setScalar(16 * (1 - q) + 5); m.m.material.opacity = 1 - p * p;
+    if (m.icon) {
+      if (m.attack) { m.icon.scale.setScalar(14 * (1.3 - 0.3 * q)); m.icon.rotation.y = p * 3; }
+      else { m.icon.scale.setScalar(6); m.icon.position.y = m.gy + 4 + Math.abs(Math.sin(p * Math.PI * 2.5)) * 8 * (1 - p); }
+    }
   }
   for (const L of lights) { L.t += dt; const k = Math.min(1, L.t / L.life); L.l.intensity = L.I * (1 - k) * (1 - k); }
   FIRE.update(dt); SMOKE.update(dt);
@@ -1763,6 +1776,8 @@ function selRing(r) {
   } else {
     m = new THREE.Mesh(G('selring', () => new MB().add(new THREE.RingGeometry(0.86, 1, 28).rotateX(-Math.PI / 2), 0xffffff)), MAT.selG);
     const s = (e.r + 4) / r.obj.scale.x; m.scale.set(s, 1, s); m.position.y = 0.8 / r.obj.scale.x;
+    const dash = new THREE.Mesh(G('seldash', () => { const b = new MB(); for (let k = 0; k < 10; k++) b.add(new THREE.RingGeometry(1.12, 1.22, 6, 1, k * Math.PI / 5, Math.PI / 9).rotateX(-Math.PI / 2), 0xffffff); return b; }), MAT.selG);
+    m.add(dash); r.selDash = dash; r.selBase = s;
   }
   m.renderOrder = 5;
   r.obj.add(m); r.sel = m;
@@ -1785,12 +1800,25 @@ function syncEnts(dt, t) {
     }
     r.e = e; r.f = frameNo; r.obj.visible = true;
     const sel = S.sel.has(e.id);
-    if (sel || r.sel) { const m = selRing(r); m.visible = sel; m.material = e.team === S.myTeam ? MAT.selG : MAT.selR; }
+    if (sel || r.sel) {
+      const m = selRing(r); m.visible = sel; m.material = e.team === S.myTeam ? MAT.selG : MAT.selR;
+      if (sel) {
+        if (!r.selT) r.selT = t; // pop in when first selected
+        const pop = Math.min(1, (t - r.selT) * 6), k = (0.7 + 0.3 * pop) * (1 + Math.sin(t * 5) * 0.04);
+        if (r.selBase) m.scale.set(r.selBase * k, 1, r.selBase * k); else m.scale.set(k, 1, k);
+        if (r.selDash) { r.selDash.rotation.y = t * 0.9; r.selDash.material = m.material; }
+      } else r.selT = 0;
+    }
     if (e.kind === 'u') updUnit(r, e, dt); else updBuilding(r, e, dt, t);
   }
   for (const [id, r] of ents3) {
     if (r.f === frameNo) continue;
-    if (r.obj.visible && r.animal) { if (r.sel) r.sel.visible = false; r.obj.traverse(m => { if (m.isMesh && m.material && m.material.color === undefined) m.visible = false; }); wrecks.push({ o: r.obj, t: 0, mode: 'corpse', mixer: r.mixer }); }
+    if (r.obj.visible && r.inf && !r.animal && !UNITS[r.type].infil) {
+      // soldiers fall over, then sink away
+      if (r.sel) r.sel.visible = false;
+      r.obj.traverse(m => { if (m.isMesh && m.material && m.material.color === undefined) m.visible = false; });
+      wrecks.push({ o: r.obj, t: 0, mode: 'corpse', mixer: r.mixer });
+    } else if (r.obj.visible && r.animal) { if (r.sel) r.sel.visible = false; r.obj.traverse(m => { if (m.isMesh && m.material && m.material.color === undefined) m.visible = false; }); wrecks.push({ o: r.obj, t: 0, mode: 'corpse', mixer: r.mixer }); }
     else if (r.obj.visible && r.kind === 'u' && !r.inf && !UNITS[r.type].infil && r.type !== 'rifle' && r.type !== 'rocket') toWreck(r);
     else scene.remove(r.obj);
     ents3.delete(id);
@@ -1854,6 +1882,17 @@ function updUnit(r, e, dt) {
   }
   r.la = e.a;
   o.rotation.y = -(r.real && !r.turret && !r.inf && e.ta !== undefined ? e.ta : e.a);
+  if (!r.inf && !r.jet && !r.rotor && !r.ship) {
+    const yaw = -o.rotation.y, c = Math.cos(yaw), sn = Math.sin(yaw), L = e.r * 0.9;
+    const pitch = Math.atan2(heightAt(e.x + c * L, e.y + sn * L) - heightAt(e.x - c * L, e.y - sn * L), 2 * L);
+    const roll = Math.atan2(heightAt(e.x - sn * L * 0.7, e.y + c * L * 0.7) - heightAt(e.x + sn * L * 0.7, e.y - c * L * 0.7), 1.4 * L);
+    r.tp = (r.tp || 0) + (pitch - (r.tp || 0)) * Math.min(1, dt * 8); r.trl = (r.trl || 0) + (roll - (r.trl || 0)) * Math.min(1, dt * 8);
+    o.rotation.order = 'YXZ';
+    const moving = dt > 0 && Math.hypot(e.x - r.lx, e.y - r.ly) / dt > 6;
+    r.bob = (r.bob || 0) + dt * (moving ? 14 : 0);
+    o.rotation.z = r.tp + (moving ? Math.sin(r.bob) * 0.012 : 0) - r.recoil * 0.05; o.rotation.x = r.trl;
+    o.position.y += moving ? Math.abs(Math.sin(r.bob * 0.5)) * 0.35 : 0;
+  }
   if (r.real && r.piv) r.piv.position.x = r.animal ? r.recoil * 4 : -r.recoil * 1.5; // animals lunge forward when they bite
   if (r.mixer) {
     if (r.acts.aim === r.acts.run) {

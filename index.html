@@ -9,6 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="description" content="Iron Front — a real-time strategy game. Build a base, harvest ore, and crush the enemy. Play offline vs AI or online 1v1.">
 <title>Iron Front</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -168,6 +170,72 @@ body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -w
   #placebar{bottom:58px}
 }
 @media (max-width:420px) and (orientation:portrait){ .bb .nm{font-size:9px} h1{font-size:32px} }
+/* ================= visual polish layer ================= */
+:root{--glass:rgba(16,22,30,.72);--glow:0 0 0 1px rgba(242,178,51,.35),0 6px 24px rgba(242,178,51,.18)}
+h1,h2,h3,.big,.pill,.cb,#tabs button,.bb .nm,.bb .cs,.sname,#objHead,.mrow b,#groupbar button,.seg button,#overTitle{font-family:"Rajdhani","Segoe UI",system-ui,sans-serif;letter-spacing:.02em}
+h1{font-weight:700} h2{font-weight:700;letter-spacing:.03em}
+/* title shine */
+h1 span{background:linear-gradient(100deg,#f2b233 20%,#fff3c4 40%,#f2b233 60%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 4s ease-in-out infinite}
+@keyframes shine{0%,40%{background-position:120% 0}70%,100%{background-position:-60% 0}}
+/* screens and cards animate in */
+.screen:not(.hidden){animation:scrIn .35s ease both}
+.screen:not(.hidden) .card{animation:cardIn .5s cubic-bezier(.2,.9,.25,1.15) both}
+@keyframes scrIn{from{opacity:0}to{opacity:1}}
+@keyframes cardIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+.card{background:linear-gradient(160deg,rgba(28,36,47,.94),rgba(16,21,28,.94));box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.05)}
+/* buttons: lift, press, shine sweep */
+.big{position:relative;overflow:hidden;transition:transform .12s ease,box-shadow .2s ease,filter .2s}
+.big:hover{transform:translateY(-1px);box-shadow:var(--glow)}
+.big:active,.cb:active,.bb:active,#groupbar button:active,.mrow:active{transform:scale(.96)}
+.big::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%);transform:translateX(-120%);transition:transform .6s ease}
+.big:hover::after{transform:translateX(120%)}
+.cb,.bb,#groupbar button,.mrow,.seg button,#tabs button{transition:transform .1s ease,background .2s,border-color .2s,box-shadow .2s}
+.mrow:not(.locked):hover{border-color:var(--acc);box-shadow:var(--glow)}
+/* glass HUD */
+.pill,.cb,#groupbar button,#objpanel,.tmsg{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.pill{background:var(--glass);border:1px solid rgba(255,255,255,.08);box-shadow:0 4px 14px rgba(0,0,0,.35);font-weight:700}
+#credits{font-size:18px;transition:color .25s,text-shadow .25s}
+#credits.up{color:#7dffa0;text-shadow:0 0 10px rgba(80,255,130,.6)} #credits.down{color:#ffb070;text-shadow:0 0 10px rgba(255,120,60,.5)}
+#power{position:relative;padding-bottom:7px}
+#power .pbar{position:absolute;left:8px;right:8px;bottom:3px;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+#power .pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3fd36b,#a8ff6b);transition:width .4s ease,background .3s}
+#power.bad .pbar i{background:linear-gradient(90deg,#ff5a4a,#ffb04a)}
+/* build buttons: radial progress + ready shimmer */
+.bb{overflow:hidden}
+.bb .prog{display:none}
+.bb::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:conic-gradient(from -90deg,rgba(242,178,51,.38) var(--p,0%),transparent 0);opacity:0;transition:opacity .2s}
+.bb.active::before{opacity:1}
+.bb canvas{transition:transform .2s ease}
+.bb:not(.locked):hover canvas{transform:scale(1.08) translateY(-2px)}
+.bb.ready{animation:readyGlow 1.1s ease-in-out infinite alternate}
+@keyframes readyGlow{from{box-shadow:0 0 0 1px var(--good),0 0 6px rgba(63,211,107,.3)}to{box-shadow:0 0 0 2px var(--good),0 0 18px rgba(63,211,107,.65)}}
+.bb.ready .badge{animation:pop .9s ease-in-out infinite alternate}
+@keyframes pop{from{transform:scale(1)}to{transform:scale(1.15)}}
+/* toasts slide in with an icon */
+.tmsg{animation:tIn .35s cubic-bezier(.2,.9,.3,1.3) both;background:linear-gradient(180deg,rgba(22,29,38,.92),rgba(13,17,23,.92));box-shadow:0 6px 20px rgba(0,0,0,.4);display:flex;gap:7px;align-items:center}
+.tmsg .ic{font-size:14px}
+@keyframes tIn{from{opacity:0;transform:translateY(-10px) scale(.95)}to{opacity:1;transform:none}}
+.tmsg.fade{transform:translateY(-6px)}
+/* selection panel with portrait */
+.selrow{display:flex;gap:8px;align-items:center}
+.selrow canvas{width:58px;height:44px;flex:none;border-radius:6px;background:radial-gradient(circle at 50% 60%,rgba(61,139,255,.18),transparent 70%)}
+.selrow .sx{flex:1;min-width:0}
+.hpbar{height:7px;background:rgba(0,0,0,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.hpbar i{transition:width .35s ease,background .35s;background:linear-gradient(90deg,#2fbf5b,#7dff9a)}
+.hpbar.mid i{background:linear-gradient(90deg,#d9a21e,#ffe26b)} .hpbar.low i{background:linear-gradient(90deg,#d8392b,#ff8a6b)}
+.selmini{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+.selmini canvas{width:34px;height:26px;border-radius:4px;background:rgba(255,255,255,.04)}
+/* victory / defeat */
+#overTitle{animation:titlePop .7s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes titlePop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+#overStats div{animation:cardIn .5s ease both} #overStats div:nth-child(2){animation-delay:.08s} #overStats div:nth-child(3){animation-delay:.16s} #overStats div:nth-child(4){animation-delay:.24s}
+.burst{position:absolute;left:50%;top:70px;width:0;height:0;pointer-events:none}
+.burst i{position:absolute;width:8px;height:8px;border-radius:2px;animation:fly 2.2s cubic-bezier(.1,.7,.3,1) forwards}
+@keyframes fly{from{transform:translate(0,0) rotate(0);opacity:1}to{transform:translate(var(--dx),var(--dy)) rotate(540deg);opacity:0}}
+#over .card{position:relative;overflow:hidden}
+/* objectives: tick animation */
+#objList li{transition:color .3s} #objList li.ok{animation:tick .5s ease}
+@keyframes tick{0%{transform:translateX(0)}30%{transform:translateX(4px);color:#fff}100%{transform:none}}
 </style>
 </head>
 <body>
@@ -338,7 +406,7 @@ body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -w
     <canvas id="view"></canvas>
     <div id="topbar">
       <div class="pill" id="credits">$0</div>
-      <div class="pill" id="power">⚡ 0/0</div>
+      <div class="pill" id="power"><span id="powerTxt">⚡ 0/0</span><span class="pbar"><i></i></span></div>
       <div class="sp"></div>
       <button class="tb" id="bSound" title="Sound">🔊</button>
       <button class="tb" id="bFull" title="Fullscreen">⛶</button>
