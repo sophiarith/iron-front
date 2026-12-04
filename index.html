@@ -55,7 +55,8 @@ h2{margin:0 0 10px;font-size:22px}
 /* ---------- game layout ---------- */
 #game{position:fixed;inset:0;display:flex;background:#000}
 #viewWrap{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}
-#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#view3d,#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#view3d{pointer-events:none;background:#07090c}
 #side{width:236px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px;padding:8px;padding-right:max(8px,env(safe-area-inset-right));min-height:0}
 #sideA{display:flex;flex-direction:column;gap:8px}
 #sideB{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
@@ -227,6 +228,7 @@ h2{margin:0 0 10px;font-size:22px}
 <!-- ============ game ============ -->
 <div id="game" class="hidden">
   <div id="viewWrap">
+    <canvas id="view3d"></canvas>
     <canvas id="view"></canvas>
     <div id="topbar">
       <div class="pill" id="credits">$0</div>
@@ -268,7 +270,9 @@ h2{margin:0 0 10px;font-size:22px}
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script src="vendor/three.min.js"></script>
 <script src="sim.js"></script>
+<script src="render3d.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

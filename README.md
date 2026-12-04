@@ -26,8 +26,10 @@ Both players need internet for online matches; the host runs the simulation and 
 |---|---|
 | `index.html` | Page layout, menus, styles |
 | `sim.js` | Game rules: map generation, units, combat, economy, pathfinding, AI (no DOM, also runs in Node) |
-| `game.js` | Rendering, touch/mouse/keyboard input, UI, sound, networking |
+| `render3d.js` | 3D graphics (Three.js): terrain, water, models, shadows, explosions, fog of war |
+| `game.js` | Camera, touch/mouse/keyboard input, UI, sound, networking |
+| `vendor/three.min.js` | Three.js r158 (MIT licence), bundled so the game works offline |
 | `sw.js`, `manifest.webmanifest`, `icon*` | Offline support and app install |
 
-To tweak balance, edit the `BUILDINGS`, `UNITS` and `WEAPONS` tables at the top of `sim.js`.
+To tweak balance, edit the `BUILDINGS`, `UNITS` and `WEAPONS` tables at the top of `sim.js`. `BUILD_SPEED` there controls how fast everything is built.
 After changing files on a live site, bump `CACHE` in `sw.js` so installed copies update.
