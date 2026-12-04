@@ -35,10 +35,11 @@ const THEMES = {
     bed: [.36, .32, .22], dirt: [.45, .33, .2], water: 0x24506a, sky: [.55, .66, .86], horizon: [.95, .88, .78], ground: [.36, .3, .22], haze: 0xcdb79a,
     sun: 0xffdcae, sunI: 3.1, hemiS: 0xffe8cc, hemiG: 0x5a4030, tree: 'broad', bush: 0x7a4a1c, boulder: 0x8f8a80, vegA: [.38, .35, .15], vegB: [.74, .6, .27], veg: 0.9, outer: 0.6 },
 };
+let baseSunI = 3, baseHemiI = 0.35;
 let TH = THEMES.temperate, QUAL = LOW ? 'high' : 'high';
 const PAL = {};
 for (const k of ['grassA', 'grassB', 'dry', 'sandA', 'sandB', 'rockA', 'rockB', 'bed', 'dirt']) PAL[k] = { value: new THREE.Vector3() };
-const timeU = { value: 0 }, MARGIN = 16;
+const timeU = { value: 0 }, MARGIN = 16, wetU = { value: 0 };
 // Ground layers per theme: G = main ground, S = sand/gravel, R = rock, D = dirt (ore fields, river bed)
 const LAYERS = {
   temperate: { G: 'aerial_grass_rock', S: 'coast_sand_01', R: 'aerial_rocks_02', D: 'dirt_aerial_02' },
@@ -861,14 +862,14 @@ function terrainMaterial() {
     sh.uniforms.uFog = fogU; sh.uniforms.uFogOn = fogOn; sh.uniforms.uMask = maskU; sh.uniforms.uTime = timeU;
     sh.uniforms.uGrassA = PAL.grassA; sh.uniforms.uGrassB = PAL.grassB; sh.uniforms.uDry = PAL.dry; sh.uniforms.uSandA = PAL.sandA; sh.uniforms.uSandB = PAL.sandB;
     sh.uniforms.uRockA = PAL.rockA; sh.uniforms.uRockB = PAL.rockB; sh.uniforms.uBed = PAL.bed; sh.uniforms.uDirt = PAL.dirt;
-    Object.assign(sh.uniforms, TEXU);
+    Object.assign(sh.uniforms, TEXU); sh.uniforms.uWet = wetU;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vTN; varying vec2 vFogUv;')
       .replace('#include <project_vertex>', `#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz; vTN = normal; vFogUv = vW.xz / vec2(${WW}.0, ${WH}.0);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uFog; uniform sampler2D uMask; uniform float uFogOn; uniform float uTime; varying vec3 vW; varying vec3 vTN; varying vec2 vFogUv;\n' +
         'uniform vec3 uGrassA, uGrassB, uDry, uSandA, uSandB, uRockA, uRockB, uBed, uDirt;\n' +
-        'uniform sampler2D tG, tS, tR, tD, nG, nS, nR, nD; uniform vec3 kG, kS, kR, kD; uniform float uTexOn;\n' + NOISE)
+        'uniform sampler2D tG, tS, tR, tD, nG, nS, nR, nD; uniform vec3 kG, kS, kR, kD; uniform float uTexOn; uniform float uWet;\n' + NOISE)
       .replace('#include <map_fragment>', 'vec3 ifN = vec3(0.0, 0.0, 1.0); float ifRough = 0.94;\n' + TERRAIN_FRAG)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = ifRough;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(ifRough, 0.38, uWet * 0.8); diffuseColor.rgb *= 1.0 - uWet * 0.28;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 Nw = normalize(vTN); vec3 Tw = normalize(vec3(1.0, 0.0, 0.0) - Nw * Nw.x); vec3 Bw = normalize(vec3(0.0, 0.0, 1.0) - Nw * Nw.z);
           vec3 nw = normalize(Tw * ifN.x + Bw * ifN.y + Nw * ifN.z); normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`)
@@ -1114,8 +1115,8 @@ function applyTheme(th) {
   TH = th;
   for (const k in PAL) PAL[k].value.set(th[k][0], th[k][1], th[k][2]); // shader converts to linear
   makeEnv(th);
-  useLayers(Object.keys(THEMES).find(k => THEMES[k] === th) || 'temperate');
-  sun.color.setHex(th.sun); sun.intensity = th.sunI;
+  useLayers(Object.keys(THEMES).find(k => THEMES[k].grassA === th.grassA) || 'temperate');
+  sun.color.setHex(th.sun); sun.intensity = th.sunI; baseSunI = th.sunI; baseHemiI = hemi.intensity = (envTex ? 0.35 : 1.1) * ((TOD[WX.tod] || TOD.day).hemi);
   hemi.color.setHex(th.hemiS); hemi.groundColor.setHex(th.hemiG);
   scene.fog.color.setHex(th.haze);
   renderer.setClearColor(th.haze);
@@ -1192,7 +1193,9 @@ function setWorld(w) {
   for (const o of [terrainMesh, waterMesh, oreMesh, outerMesh, grassMesh, ...decor]) if (o) { scene.remove(o); if (o !== oreMesh) o.geometry.dispose(); }
   decor = []; grassMesh = null; grassTiles = null;
   const map = w.map, T = map.terrain;
-  applyTheme(THEMES[map.theme] || THEMES.temperate);
+  applyTheme(todTheme(THEMES[map.theme] || THEMES.temperate));
+  setupWeather(map.theme);
+  TH = THEMES[map.theme] || THEMES.temperate;
   buildHeights(map);
   const geo = new THREE.PlaneGeometry(WW, WH, HN - 1, HN - 1);
   geo.rotateX(-Math.PI / 2); geo.translate(WW / 2, 0, WH / 2);
@@ -1570,6 +1573,12 @@ function fx(f) {
     return;
   }
   if (f.k === 'fix') { const y = heightAt(f.x, f.y) + 12; for (let k = 0; k < 4; k++) FIRE.add(f.x + rnd(-6, 6), y, f.y + rnd(-6, 6), rnd(-10, 10), rnd(20, 45), rnd(-10, 10), rnd(0.3, 0.6), 2.4, 0, [0.6, 0.95, 1], [0.3, 0.6, 1], 1, 1, 90); return; }
+  if (f.k === 'promote') {
+    const y = heightAt(f.x, f.y) + 16;
+    for (let k = 0; k < 18; k++) { const a = Math.random() * 6.283, v = rnd(20, 45); FIRE.add(f.x, y, f.y, Math.cos(a) * v, rnd(30, 70), Math.sin(a) * v, rnd(0.6, 1.1), 3.2, 0, [1, 0.9, 0.4], [1, 0.75, 0.2], 1, 1.2, 60); }
+    FIRE.add(f.x, y + 4, f.y, 0, 10, 0, 0.5, 30, 20, [1, 0.95, 0.6], [1, 0.8, 0.3], 0.8, 0);
+    return;
+  }
   if (f.k === 'bite') {
     const src = shooterAt(f.x1, f.y1); if (src) src.recoil = 1;
     puff(f.x2, f.y2, 3, [0.5, 0.08, 0.06], 0.6);
@@ -1984,6 +1993,121 @@ function updFog(dt) {
   fogU.value.needsUpdate = true;
 }
 
+/* ------------------------------------------------------------ weather & time of day (visual only) */
+const WEATHER = { temperate: 'rain', tropical: 'storm', desert: 'sand', snow: 'snow', autumn: 'leaves' };
+const WX = { kind: 'rain', I: 0, target: 0, t: 20, flash: 0, on: true, mesh: null, tod: 'day', thunder: null };
+const WXU = { uC: { value: new THREE.Vector2() }, uSize: { value: 1400 }, uH: { value: 260 }, uTime: timeU, uFall: { value: 300 },
+  uWind: { value: new THREE.Vector2(20, 6) }, uScale: pScale, uPt: { value: 2 }, uA: { value: 0 }, uKind: { value: 0 }, uGamma: pGamma };
+const WX_VS = `attribute vec3 seed; uniform vec2 uC; uniform float uSize, uH, uTime, uFall, uScale, uPt, uKind; uniform vec2 uWind; varying float vS; varying float vK;
+void main(){
+  float sp = 0.7 + 0.6 * seed.x;
+  float y = fract(seed.y - uTime * uFall * sp / uH) * uH;
+  vec2 w = uWind * uTime * (0.6 + 0.4 * seed.z);
+  if (uKind > 0.5 && uKind < 1.5) w.x += sin(uTime * 1.3 + seed.z * 40.0) * 8.0;
+  if (uKind > 2.5) { w.x += sin(uTime * 2.0 + seed.z * 30.0) * 14.0; w.y += cos(uTime * 1.7 + seed.x * 30.0) * 10.0; }
+  float x = uC.x + (fract(seed.x + (w.x - uC.x) / uSize) - 0.5) * uSize;
+  float z = uC.y + (fract(seed.z + (w.y - uC.y) / uSize) - 0.5) * uSize;
+  vec4 mv = modelViewMatrix * vec4(x, y, z, 1.0);
+  vS = seed.z; vK = uKind;
+  gl_PointSize = uPt * uScale / -mv.z * (0.6 + 0.8 * seed.z);
+  gl_Position = projectionMatrix * mv; }`;
+const WX_FS = `uniform float uA, uGamma; varying float vS; varying float vK;
+void main(){
+  vec2 p = gl_PointCoord - 0.5; float a; vec3 c;
+  if (vK < 0.5) { a = (1.0 - smoothstep(0.02, 0.07, abs(p.x))) * (1.0 - smoothstep(0.3, 0.5, abs(p.y))); c = vec3(0.75, 0.82, 0.9); }
+  else if (vK < 1.5) { a = 1.0 - smoothstep(0.15, 0.5, length(p)); c = vec3(1.0); }
+  else if (vK < 2.5) { a = (1.0 - smoothstep(0.0, 0.5, length(p))) * 0.55; c = vec3(0.85, 0.66, 0.42); }
+  else { float r = vS * 6.28; vec2 q = mat2(cos(r), -sin(r), sin(r), cos(r)) * p; a = 1.0 - step(0.22, max(abs(q.x), abs(q.y * 1.8))); c = mix(vec3(0.85, 0.35, 0.08), vec3(0.95, 0.7, 0.15), fract(vS * 7.0)); }
+  if (a * uA < 0.01) discard;
+  gl_FragColor = vec4(pow(c, vec3(uGamma)) * (uGamma > 1.5 ? 1.3 : 1.0), a * uA); }`;
+function buildWeather() {
+  if (WX.mesh) { scene.remove(WX.mesh); WX.mesh.geometry.dispose(); }
+  const N = QUAL === 'high' ? (LOW ? 2200 : 3500) : 1000, seed = new Float32Array(N * 3), pos = new Float32Array(N * 3);
+  for (let i = 0; i < N * 3; i++) seed[i] = Math.random();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 3));
+  WX.mesh = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: WXU, vertexShader: WX_VS, fragmentShader: WX_FS, transparent: true, depthWrite: false }));
+  WX.mesh.frustumCulled = false; WX.mesh.renderOrder = 6;
+  scene.add(WX.mesh);
+}
+function setupWeather(theme) {
+  WX.kind = WEATHER[theme] || 'rain';
+  WX.I = WX.kind === 'snow' ? 0.8 : 0; WX.target = WX.I; WX.t = 25 + Math.random() * 30;
+  const P = { rain: [0, 340, 2.6, [24, 8]], storm: [0, 420, 3, [60, 20]], snow: [1, 34, 3.2, [10, 4]], sand: [2, 26, 7, [210, 45]], leaves: [3, 26, 4.5, [24, 10]] }[WX.kind];
+  WXU.uKind.value = P[0]; WXU.uFall.value = P[1]; WXU.uPt.value = P[2]; WXU.uWind.value.set(P[3][0], P[3][1]);
+  buildWeather();
+}
+function updateWeather(dt, D) {
+  if (!WX.mesh) return;
+  // weather comes and goes; snow keeps falling
+  WX.t -= dt;
+  if (WX.t <= 0) {
+    if (WX.kind === 'snow') { WX.target = 0.55 + Math.random() * 0.45; WX.t = 30 + Math.random() * 40; }
+    else { WX.target = WX.target > 0.3 ? 0 : (WX.kind === 'storm' ? 0.85 + Math.random() * 0.15 : 0.6 + Math.random() * 0.4); WX.t = WX.target ? 45 + Math.random() * 50 : 50 + Math.random() * 70; }
+  }
+  if (!WX.on) WX.target = 0;
+  WX.I += (WX.target - WX.I) * Math.min(1, dt * 0.25);
+  const I = WX.I;
+  WXU.uC.value.set(H.S.cam.x, H.S.cam.y - D * 0.25);
+  WXU.uSize.value = Math.max(900, D * 2.4); WXU.uH.value = Math.max(220, D * 0.45);
+  WXU.uA.value = I * (WX.kind === 'sand' ? 0.45 : WX.kind === 'snow' ? 0.9 : 0.75);
+  WX.mesh.visible = I > 0.02;
+  wetU.value += (((WX.kind === 'rain' || WX.kind === 'storm') ? I : 0) - wetU.value) * Math.min(1, dt * 0.15);
+  // lightning during storms
+  WX.flash = Math.max(0, WX.flash - dt * 5);
+  if ((WX.kind === 'storm' || (WX.kind === 'rain' && I > 0.85)) && I > 0.6 && Math.random() < dt * 0.06) {
+    WX.flash = 1;
+    if (H.onThunder) setTimeout(() => H.onThunder(), 300 + Math.random() * 1500);
+  }
+}
+// time of day tints the theme's lighting
+const TOD = {
+  day: { sun: 1, sunCol: null, hemi: 1, haze: null, env: 1, glow: 0, sunPos: [-700, 1300, 560] },
+  sunset: { sun: 0.85, sunCol: 0xffc28a, hemi: 0.8, haze: 0xd89a70, hazeMix: 0.32, env: 0.8, glow: 0.35, sunPos: [-1500, 520, 380], skyMul: [1.12, 0.92, 0.8] },
+  night: { sun: 0.42, sunCol: 0x9ab4ff, hemi: 0.35, haze: 0x0a0f1c, hazeMix: 0.88, env: 0.22, glow: 1, sunPos: [-500, 1300, 700], skyMul: [0.35, 0.45, 0.8] },
+};
+function todTheme(th) {
+  const T = TOD[WX.tod] || TOD.day;
+  if (T === TOD.day) return th;
+  const mul = (a, m) => [a[0] * m[0], a[1] * m[1], a[2] * m[2]];
+  const hz = new THREE.Color(th.haze).lerp(new THREE.Color(T.haze), T.hazeMix);
+  return { ...th, sun: T.sunCol, sunI: th.sunI * T.sun, haze: hz.getHex(), sky: mul(th.sky, T.skyMul), horizon: mul(th.horizon, T.skyMul), ground: mul(th.ground, [T.env, T.env, T.env]) };
+}
+// night lights: lit windows, headlights, navigation lights
+let GLOW = null;
+const LAMP = [1, 0.82, 0.5], HEAD = [1, 0.95, 0.8], RED = [1, 0.2, 0.15], GRN = [0.2, 1, 0.3];
+function updateGlows(t) {
+  const T = TOD[WX.tod] || TOD.day;
+  if (!T.glow) { if (GLOW) GLOW.geo.setDrawRange(0, 0); return; }
+  if (!GLOW) { GLOW = new PSys(900, true); scene.add(GLOW.points); }
+  const P = GLOW.pos, Cc = GLOW.col, Sz = GLOW.size;
+  let n = 0;
+  const put = (x, y, z, s, c, a) => { if (n >= 900) return; P[n * 3] = x; P[n * 3 + 1] = y; P[n * 3 + 2] = z; Sz[n] = s; Cc[n * 4] = c[0]; Cc[n * 4 + 1] = c[1]; Cc[n * 4 + 2] = c[2]; Cc[n * 4 + 3] = a * T.glow; n++; };
+  for (const r of ents3.values()) {
+    if (!r.obj.visible) continue;
+    const e = r.e, x = e.x, z = e.y;
+    if (!nearView(x, z)) continue;
+    if (r.kind === 'b') {
+      const bh = BH[e.type] || 16, k = 3 + (e.id % 3);
+      for (let i = 0; i < k; i++) { const a = hash2(e.id, i, 5), b = hash2(e.id, i, 6); put(x + (a - 0.5) * e.w * TILE * 0.7, 4 + b * bh * 0.7, z + e.h * TILE * 0.3 + (b - 0.5) * 8, 7, LAMP, 0.55 + 0.35 * Math.sin(t * 0.7 + i + e.id)); }
+      put(x - e.w * TILE * 0.45, 3, z + e.h * TILE * 0.5, 16, LAMP, 0.45);
+    } else if (!r.inf) {
+      const y = r.obj.position.y, c = Math.cos(e.a), sn = Math.sin(e.a), f = e.r * 1.15, sd = e.r * 0.45;
+      if (r.jet || r.rotor) { const blink = (t * 1.3 + e.id) % 1 < 0.5; put(x - sn * 12, y + 2, z + c * 12, 6, RED, blink ? 1 : 0.2); put(x + sn * 12, y + 2, z - c * 12, 6, GRN, blink ? 1 : 0.2); continue; }
+      if (r.ship) { put(x, y + 16, z, 7, (t + e.id) % 1.6 < 0.8 ? RED : LAMP, 0.9); }
+      put(x + c * f - sn * sd, y + 4, z + sn * f + c * sd, 7, HEAD, 1); put(x + c * f + sn * sd, y + 4, z + sn * f - c * sd, 7, HEAD, 1);
+      put(x + c * (f + 14), heightAt(x + c * (f + 14), z + sn * (f + 14)) + 1, z + sn * (f + 14), 26, HEAD, 0.28); // light pool on the ground
+    }
+  }
+  GLOW.geo.setDrawRange(0, n);
+  GLOW.aP.needsUpdate = GLOW.aC.needsUpdate = GLOW.aS.needsUpdate = GLOW.aR.needsUpdate = true;
+}
+function setAtmosphere(o) {
+  if (o.weather !== undefined) WX.on = !!o.weather;
+  if (o.tod) WX.tod = o.tod;
+  if (o.force !== undefined) { WX.I = WX.target = o.force; WX.t = 999; } // testing aid
+}
+
 /* ------------------------------------------------------------ frame */
 function render(dt) {
   const S = H.S, adt = S.paused ? 0 : dt;
@@ -1991,8 +2115,10 @@ function render(dt) {
   applyCam(S.cam, S.shake);
   const ext = Math.max(VW, VH) / S.cam.z * 0.72 + 120, sc = sun.shadow.camera;
   if (Math.abs(sc.right - ext) > 1) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); }
-  const tx = S.cam.x, tz = S.cam.y - ext * 0.2;
-  sun.target.position.set(tx, 0, tz); sun.position.set(tx - 700, 1300, tz + 560);
+  const tx = S.cam.x, tz = S.cam.y - ext * 0.2, sp = (TOD[WX.tod] || TOD.day).sunPos;
+  sun.target.position.set(tx, 0, tz); sun.position.set(tx + sp[0], sp[1], tz + sp[2]);
+  sun.intensity = baseSunI * (1 - 0.45 * WX.I * (WX.kind === 'snow' ? 0.4 : 1)) + WX.flash * 3;
+  hemi.intensity = baseHemiI * (1 - 0.2 * WX.I) + WX.flash * 2.5;
   syncEnts(adt, time);
   oreT -= dt;
   if (oreT <= 0 && world) {
@@ -2007,7 +2133,10 @@ function render(dt) {
   timeU.value = time;
   trackFadeT -= dt; if (trackFadeT <= 0) { trackFadeT = 0.5; fadeTracks(); }
   const D = camDist(S.cam.z);
-  scene.fog.near = D * 1.15; scene.fog.far = D * 3.6;
+  updateWeather(adt, D);
+  updateGlows(time);
+  const fogK = 1 - 0.4 * WX.I * (WX.kind === 'sand' ? 0.9 : WX.kind === 'snow' ? 0.6 : 0.8);
+  scene.fog.near = D * 1.15 * fogK; scene.fog.far = D * 3.6 * fogK;
   if (QUAL === 'high' && post) renderPost(); else renderer.render(scene, camera);
 }
 
@@ -2055,5 +2184,5 @@ function icon(type, team) {
   return out;
 }
 
-window.R3D = { init, setWorld, setQuality, THEMES, resize, render, setFog, fx, marker, groundAt, toScreen, heightAt, baseY, icon, BH, UH, _dbg: () => ({ renderer, scene, sun, camera }) };
+window.R3D = { init, setWorld, setQuality, setAtmosphere, weather: () => ({ kind: WX.kind, I: WX.I, flash: WX.flash }), THEMES, resize, render, setFog, fx, marker, groundAt, toScreen, heightAt, baseY, icon, BH, UH, _dbg: () => ({ renderer, scene, sun, camera }) };
 })();

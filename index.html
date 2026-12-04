@@ -52,6 +52,11 @@ h2{margin:0 0 10px;font-size:22px}
 .foot{margin-top:10px;text-align:center;font-size:12px}
 .code{font:800 44px/1 ui-monospace,monospace;letter-spacing:8px;text-align:center;padding:16px;background:#0b0f14;border:1px dashed var(--acc);border-radius:12px;color:var(--acc);margin:10px 0}
 .btnrow{display:flex;gap:8px} .btnrow .big{flex:1}
+/* live battle behind the main menu */
+body.demo #topbar, body.demo #side, body.demo #cmdbar, body.demo #toast, body.demo #placebar { display: none !important }
+body.demo #view { pointer-events: none }
+body.demo .screen { background: radial-gradient(900px 500px at 50% 40%, rgba(8,11,15,.25), rgba(8,11,15,.7)) }
+body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px) }
 #histList{max-height:55vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .hrow{padding:8px 4px;border-bottom:1px solid var(--line);font-size:14px} .hrow .dim{font-size:11.5px;margin-top:2px}
 #bContinue{background:#2f7d4a;color:#fff}
@@ -162,6 +167,12 @@ h2{margin:0 0 10px;font-size:22px}
     <div class="row"><span>Wild animals</span>
       <div class="seg" id="wild"><button data-w="on" class="on">On</button><button data-w="off">Off</button></div>
     </div>
+    <div class="row"><span>Time of day</span>
+      <div class="seg" id="todSel"><button data-v="day" class="on">Day</button><button data-v="sunset">Sunset</button><button data-v="night">Night</button><button data-v="random">🎲</button></div>
+    </div>
+    <div class="row"><span>Weather</span>
+      <div class="seg" id="wxSel"><button data-v="on" class="on">On</button><button data-v="off">Off</button></div>
+    </div>
     <div class="row"><span>Graphics</span>
       <div class="seg" id="gfx"><button data-q="high" class="on">High</button><button data-q="low">Low (faster)</button></div>
     </div>
@@ -214,6 +225,8 @@ h2{margin:0 0 10px;font-size:22px}
       <li><b>Airfield</b> → Attack Helicopters and Strike Jets. Only rifles, rockets, buggies, pillboxes, gunboats, jets and <b>SAM Sites</b> can hit aircraft — tanks can't.</li>
       <li><b>Naval Yard</b> must be built beside water. Each base has a canal to the river, so Gunboats and Missile Destroyers can sail to the enemy.</li>
       <li><b>Missile Launcher</b> trucks (War Factory) hit from long range.</li>
+      <li><b>Veterans</b>: units that get kills are promoted — ★ Veteran, ★★ Elite, ★★★ Heroic. Each rank adds 15% damage; Elite and Heroic units slowly heal themselves.</li>
+      <li><b>Weather &amp; time of day</b> (menu): rain and thunderstorms, sandstorms, snowfall and falling leaves depending on the map; play by day, at sunset or at night (lit windows and headlights).</li>
       <li><b>Radar Station</b> sees far and shows enemy units (and wild animals) as blips on the minimap within its range.</li>
       <li><b>Wild animals</b> depend on the map — wolves &amp; bears (River Valley), crocodiles &amp; tigers (Archipelago), giant scorpions &amp; hyenas (Desert), arctic wolves &amp; polar bears (Frozen Front), wild boar &amp; bears (Autumn Ridge). Every few minutes some wander in and attacks the nearest units of either side. Kill them for a bounty. Turn them off in the menu.</li>
       <li><b>Missile Silo</b> charges a huge missile. When the <b>☢ Launch</b> button flashes, tap it, then tap the target (<kbd>N</kbd> on keyboard).</li>

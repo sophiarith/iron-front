@@ -13,7 +13,7 @@ const TABS = {
 };
 
 const S = {
-  world: null, mode: null, myTeam: 0, diff: 'normal', animals: true, mapType: 'river', mapSeed: (Math.random() * 2147483647) | 0, running: false, paused: false, over: false,
+  world: null, mode: null, myTeam: 0, diff: 'normal', animals: true, tod: 'day', weatherOn: true, mapType: 'river', mapSeed: (Math.random() * 2147483647) | 0, running: false, paused: false, over: false,
   cam: { x: 0, y: 0, z: 1 }, sel: new Set(), placing: null, amove: false, boxMode: false, box: null,
   groups: {}, vis: new Uint8Array(MAP_N), explored: new Uint8Array(MAP_N),
   netFx: [], netNotes: [],
@@ -71,6 +71,26 @@ const Snd = {
     g.gain.setValueAtTime(v, now); g.gain.setValueAtTime(v, now + Math.max(0, len - 0.25)); g.gain.linearRampToValueAtTime(0.0001, now + len);
     src.connect(g); g.connect(out); src.start(now); src.stop(now + len + 0.05);
     return true;
+  },
+  // Looping weather ambience (rain hiss / wind), level follows the weather.
+  amb: null,
+  ambient(kind, level) {
+    if (!this.ac || !this.noise) return;
+    if (!this.amb || this.amb.kind !== kind) {
+      if (this.amb) { try { this.amb.src.stop(); } catch (e) { /* ignore */ } }
+      const ac = this.ac, src = ac.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const f1 = ac.createBiquadFilter(), f2 = ac.createBiquadFilter(), g = ac.createGain();
+      const wind = kind === 'sand' || kind === 'snow' || kind === 'leaves';
+      f1.type = wind ? 'bandpass' : 'highpass'; f1.frequency.value = wind ? (kind === 'sand' ? 700 : 420) : 900; f1.Q.value = wind ? 0.7 : 0.5;
+      f2.type = 'lowpass'; f2.frequency.value = wind ? 1800 : kind === 'storm' ? 6000 : 7000;
+      g.gain.value = 0;
+      src.connect(f1); f1.connect(f2); f2.connect(g); g.connect(this.master); src.start();
+      this.amb = { kind, src, g, f1, wind };
+    }
+    const a = this.amb, t = this.ac.currentTime;
+    const v = this.on ? level * (a.wind ? 0.32 : kind === 'storm' ? 0.5 : 0.34) : 0;
+    a.g.gain.setTargetAtTime(v, t, 0.4);
+    if (a.wind) a.f1.frequency.setTargetAtTime((kind === 'sand' ? 600 : 380) + Math.sin(t * 0.7) * 160 + Math.sin(t * 1.9) * 60, t, 0.3);
   },
   // Synthesised animal voices (fallback until the recordings have loaded). One flexible voice: pitch glide, vibrato, tremolo ("growl"), filter.
   voice(out, now, o) {
@@ -156,6 +176,7 @@ const Snd = {
     }
   },
   play(name, vol = 1) {
+    if (S.demo) return;
     if (!this.on || !this.ac || vol <= 0.03) return;
     const ac = this.ac, now = ac.currentTime;
     if (this.last[name] && now - this.last[name] < 0.05) return;
@@ -194,6 +215,7 @@ const Snd = {
       case 'missile': noise(0.6, 'bandpass', 900, 2400, 0.3); break;
       case 'launch': noise(2.5, 'lowpass', 300, 1200, 0.8); tone(2.5, 'sawtooth', 60, 140, 0.15); break;
       case 'nuke': noise(2.4, 'lowpass', 400, 30, 1); tone(1.6, 'sine', 50, 20, 0.9); break;
+      case 'thunder': noise(0.25, 'lowpass', 2500, 600, 0.7); noise(3.2, 'lowpass', 500, 60, 0.9); tone(2.5, 'sine', 48, 28, 0.5); break;
       default: if (name.startsWith('an_') && !this.clip(name.slice(3), out, now)) this.animal(name.slice(3), out, now);
     }
   },
@@ -204,9 +226,9 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const tileOf = (x, y) => clamp(Math.floor(y / TILE), 0, MAP_H - 1) * MAP_W + clamp(Math.floor(x / TILE), 0, MAP_W - 1);
 const myT = () => S.world.teams[S.myTeam];
 const screenToWorld = (sx, sy) => R3D.groundAt(sx, sy, 0);
-function isVisAt(x, y) { return S.over || S.vis[tileOf(x, y)] === 1; }
+function isVisAt(x, y) { return S.over || S.reveal || S.vis[tileOf(x, y)] === 1; }
 function visibleEnt(e) {
-  if (e.team === S.myTeam || S.over) return true;
+  if (e.team === S.myTeam || S.over || S.reveal) return true;
   if (e.kind === 'b') return S.explored[tileOf(e.x, e.y)] === 1;
   return S.vis[tileOf(e.x, e.y)] === 1;
 }
@@ -233,6 +255,7 @@ function toast(text, kind) {
 function spawnFx(f) {
   if (f.k === 'nuke') { R3D.fx(f); Snd.play('launch', 0.9); return; }
   if (f.k === 'fix') { if (isVisAt(f.x, f.y)) R3D.fx(f); return; }
+  if (f.k === 'promote') { if (isVisAt(f.x, f.y)) { R3D.fx(f); if (f.team === S.myTeam) Snd.play('ready', 0.6); } return; }
   if (f.k === 'bite') { if (isVisAt(f.x2, f.y2)) { R3D.fx(f); if (f.a) Snd.play('an_' + f.a + '_bite', volAt(f.x2, f.y2) * 1.1); } return; }
   if (f.k === 'call') { Snd.play('an_' + f.a + '_call', Math.max(0.35, volAt(f.x, f.y))); return; }
   if (f.k === 'boom' || f.k === 'die' || f.k === 'sell') {
@@ -270,9 +293,9 @@ function zoomAt(sx, sy, nz) {
   S.cam.x += a.x - b.x; S.cam.y += a.y - b.y; clampCam();
 }
 function updateFog() {
-  if (S.over) { S.vis.fill(1); S.explored.fill(1); }
+  if (S.over || S.reveal) { S.vis.fill(1); S.explored.fill(1); }
   else S.world.computeVis(S.myTeam, S.vis, S.explored);
-  R3D.setFog(S.vis, S.explored, S.over);
+  R3D.setFog(S.vis, S.explored, S.over || S.reveal);
 }
 function unitTop(e) { return R3D.baseY(e) + (R3D.UH[e.type] || 12) * (e.type === 'heavy' ? 1.18 : 1); }
 
@@ -281,6 +304,7 @@ function render(dt) {
   const g = ctx, w = S.world, z = S.cam.z;
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.clearRect(0, 0, VW, VH);
+  if (S.demo) return;
   // planned path of selected units
   g.setLineDash([4, 5]); g.lineWidth = 1.5;
   for (const id of S.sel) {
@@ -307,12 +331,25 @@ function render(dt) {
     g.fillStyle = hp > 0.6 ? '#4be06a' : hp > 0.3 ? '#f0c43a' : '#f0503a';
     g.fillRect(x, y, bw * hp, 4);
   }
+  g.fillStyle = '#ffd34a'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1;
+  for (const e of w.ents) {
+    if (e.dead || e.kind !== 'u' || !e.rank || !visibleEnt(e)) continue;
+    const p = R3D.toScreen(e.x, e.y, unitTop(e) + 5);
+    if (p.z > 1 || p.x < -20 || p.x > VW + 20 || p.y < -20 || p.y > VH + 20) continue;
+    const sz = Math.max(3.2, Math.min(6, 3.4 * z)), y0 = p.y - 7;
+    for (let k = 0; k < e.rank; k++) star(g, p.x + (k - (e.rank - 1) / 2) * sz * 2.3, y0, sz);
+  }
   if (S.box) {
     const x = Math.min(S.box.x0, S.box.x1), y = Math.min(S.box.y0, S.box.y1);
     g.strokeStyle = '#6dff8a'; g.lineWidth = 1; g.fillStyle = 'rgba(109,255,138,.08)';
     g.fillRect(x, y, Math.abs(S.box.x1 - S.box.x0), Math.abs(S.box.y1 - S.box.y0));
     g.strokeRect(x + 0.5, y + 0.5, Math.abs(S.box.x1 - S.box.x0), Math.abs(S.box.y1 - S.box.y0));
   }
+}
+function star(g, x, y, r) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  g.closePath(); g.fill(); g.stroke();
 }
 function ghostPos() {
   if (!S.placing || !S.ghost) return null;
@@ -586,7 +623,7 @@ function setupInput() {
   mini.addEventListener('pointercancel', () => { miniDrag = false; });
 
   window.addEventListener('keydown', e => {
-    if (!S.running || (e.target && e.target.tagName === 'INPUT')) return;
+    if (!S.running || S.demo || (e.target && e.target.tagName === 'INPUT')) return;
     S.keys[e.key] = true;
     const k = e.key.toLowerCase();
     if (k === 'n') armNuke();
@@ -750,7 +787,7 @@ function armNuke() {
 function updateSelInfo() {
   const w = S.world, items = [];
   for (const id of S.sel) { const e = w.byId.get(id); if (e && !e.dead) items.push(e); else S.sel.delete(id); }
-  let key = items.length ? items.map(e => e.id).join(',') + '|' + items.reduce((s, e) => s + Math.ceil(e.hp / e.maxHp * 20), 0) : 'none';
+  let key = items.length ? items.map(e => e.id + ':' + (e.rank || 0)).join(',') + '|' + items.reduce((s, e) => s + Math.ceil(e.hp / e.maxHp * 20), 0) : 'none';
   if (items.length === 1 && items[0].type === 'harvester') key += '|' + Math.round(items[0].cargo / 60);
   if (items.length === 1 && items[0].kind === 'b') key += '|' + (items[0].rep ? 'r' : '') + (items[0].hp < items[0].maxHp ? 'd' : '');
   if (key === S.selKey) return;
@@ -767,7 +804,8 @@ function updateSelInfo() {
     if (e.type === 'harvester') extra = `<div class="dim">Ore: ${Math.round((e.cargo || 0) / HARV_CAP * 100)}%</div>`;
     const sell = e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq' ? `<button class="sm" id="bSell">Sell +${Math.round(def.cost * 0.5 * e.hp / e.maxHp)}</button>` : '';
     const fix = e.kind === 'b' && e.team === S.myTeam && (e.hp < e.maxHp || e.rep) ? `<button class="sm${e.rep ? ' on' : ''}" id="bRepair">🔧 ${e.rep ? 'Repairing…' : 'Repair'}</button>` : '';
-    el.innerHTML = `<div class="sname">${def.name}${e.team !== S.myTeam ? ' <span class="bad">(enemy)</span>' : ''}</div><div class="hpbar"><i style="width:${p}%"></i></div>${extra}<div class="btns">${fix}${sell}</div>`;
+    const rk = e.rank ? ' <span style="color:#ffd34a">' + '★'.repeat(e.rank) + ' ' + window.IF.RANKS[e.rank] + '</span>' : '';
+    el.innerHTML = `<div class="sname">${def.name}${rk}${e.team !== S.myTeam ? ' <span class="bad">(enemy)</span>' : ''}</div><div class="hpbar"><i style="width:${p}%"></i></div>${extra}<div class="btns">${fix}${sell}</div>`;
     const sb = $('bSell'); if (sb) sb.onclick = () => { sellSelected(); };
     const rb = $('bRepair'); if (rb) rb.onclick = () => { repairSelected(); };
     return;
@@ -831,13 +869,13 @@ function netErr(err) {
 }
 function onNetData(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.k === 'start' && !S.running) startGame({ mode: 'client', seed: m.seed, map: m.map, animals: m.animals, myTeam: 1 });
+  if (m.k === 'start' && (!S.running || S.demo)) startGame({ mode: 'client', seed: m.seed, map: m.map, animals: m.animals, myTeam: 1 });
   else if (m.k === 's' && S.mode === 'client' && S.running) applySnap(m);
   else if (m.k === 'c' && S.mode === 'host' && S.running) { try { S.world.cmd(1, m.c); } catch (e) { /* ignore bad input */ } }
   else if (m.k === 'full') { $('netStatus').textContent = 'That game is already full.'; }
 }
 function onNetClose() {
-  if (!S.running || S.over) return;
+  if (!S.running || S.over || S.demo) return;
   if (S.mode === 'host') {
     toast('Opponent disconnected — the AI takes over their side', 'bad');
     S.world.ais.push(new AI(S.world, 1, 'normal'));
@@ -851,7 +889,7 @@ function sendSnap() {
   const w = S.world, e = [];
   for (const x of w.ents) {
     if (x.dead) continue;
-    if (x.kind === 'u') e.push([x.id, TYPE_IDX[x.type], x.team, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), Math.round(x.a * 100), Math.round(x.ta * 100), x.cargo | 0]);
+    if (x.kind === 'u') e.push([x.id, TYPE_IDX[x.type], x.team, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), Math.round(x.a * 100), Math.round(x.ta * 100), x.cargo | 0, x.rank | 0]);
     else e.push([x.id, TYPE_IDX[x.type], x.team, x.tx, x.ty, Math.ceil(x.hp), 0, Math.round(x.ta * 100), x.rep ? 1 : 0]);
   }
   const ore = [];
@@ -865,7 +903,7 @@ function applySnap(m) {
   const w = S.world, seen = new Set();
   let bChanged = false;
   for (const a of m.e) {
-    const [id, ti, team, x, y, hp, an, ta, ex] = a;
+    const [id, ti, team, x, y, hp, an, ta, ex, rk] = a;
     const type = TYPE_LIST[ti];
     if (!type) continue;
     let e = w.byId.get(id);
@@ -881,7 +919,7 @@ function applySnap(m) {
       w.byId.set(id, e); w.ents.push(e);
     }
     e.hp = hp;
-    if (e.kind === 'u') { e.nx = x; e.ny = y; e.na = an / 100; e.nta = ta / 100; e.cargo = ex; }
+    if (e.kind === 'u') { e.nx = x; e.ny = y; e.na = an / 100; e.nta = ta / 100; e.cargo = ex; e.rank = rk | 0; }
     else { e.nta = ta / 100; e.rep = !!ex; }
     seen.add(id);
   }
@@ -914,6 +952,7 @@ function interpClient(dt) {
 
 /* ============================================================ game flow */
 function showNote(n) {
+  if (S.demo) return;
   toast(n.text, n.snd === 'alert' || n.snd === 'error' ? 'bad' : n.snd === 'ready' ? 'good' : '');
   if (n.snd) Snd.play(n.snd, 0.9);
 }
@@ -921,7 +960,21 @@ function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.classList.add('hidden');
   if (id) $(id).classList.remove('hidden');
 }
+function applyAtmosphere() {
+  const tod = S.tod === 'random' ? ['day', 'day', 'sunset', 'night'][(Math.random() * 4) | 0] : S.tod;
+  R3D.setAtmosphere({ tod, weather: S.weatherOn });
+}
+function startDemo() {
+  if (S.running && !S.demo) return;
+  const maps = Object.keys(MAPS);
+  S.tod0 = S.tod; S.tod = ['day', 'day', 'sunset', 'night'][(Math.random() * 4) | 0];
+  try { startGame({ mode: 'demo', seed: (Math.random() * 2147483647) | 0, map: maps[(Math.random() * maps.length) | 0], myTeam: 0 }); } catch (e) { S.running = false; }
+  S.tod = S.tod0;
+}
 function startGame(opts) {
+  applyAtmosphere();
+  S.demo = opts.mode === 'demo'; S.reveal = S.demo;
+  document.body.classList.toggle('demo', S.demo);
   S.mode = opts.mode; S.myTeam = opts.myTeam; S.diff = opts.diff || S.diff;
   const save = opts.restore;
   if (save) {
@@ -932,6 +985,10 @@ function startGame(opts) {
     S.world.ais = [];
     if (S.mode !== 'client') S.world.setupStart(4000);
     if (S.mode === 'offline') S.world.ais.push(new AI(S.world, 1, S.diff));
+    if (S.demo) {
+      S.world.ais.push(new AI(S.world, 0, 'hard'), new AI(S.world, 1, 'hard'));
+      for (let i = 0; i < 30 * 75; i++) { S.world.update(1 / 30); S.world.fxOut.length = 0; S.world.notes.length = 0; } // skip the slow opening
+    }
     if (S.mode === 'offline' && S.diff !== 'hard') S.world.teams[0].credits += S.diff === 'easy' ? 1500 : 500; // head start vs easier AI
   }
   S.saveT = 20; S.recorded = false;
@@ -943,7 +1000,7 @@ function startGame(opts) {
   R3D.setWorld(S.world);
   $('placebar').classList.add('hidden');
   $('toast').innerHTML = '';
-  showScreen(null);
+  if (!S.demo) showScreen(null);
   $('game').classList.remove('hidden');
   $('bPauseLbl').textContent = S.mode === 'offline' ? 'Paused' : 'Menu';
   resize();
@@ -956,6 +1013,7 @@ function startGame(opts) {
   updateFog(); updateMini();
   S.running = true;
   S.last = S.simLast = performance.now();
+  if (S.demo) { S.dirT = 0; S.cam.z = 1.2; return; }
   if (save) { toast('Saved game restored', 'good'); return; }
   toast(S.mode === 'offline' ? 'Build a Power Plant, then a Refinery to start earning.' : 'Online match started — you are ' + (S.myTeam === 0 ? 'Blue' : 'Red') + '. Good luck!', 'good');
 }
@@ -999,12 +1057,13 @@ function showHistory() {
 }
 function stopGame() {
   saveGame();
-  if (S.mode !== 'offline' && S.running && !S.over) recordMatch('left');
+  if (S.mode !== 'offline' && S.mode !== 'demo' && S.running && !S.over) recordMatch('left');
   S.running = false;
   Net.close();
   $('game').classList.add('hidden');
   showScreen('menu');
   refreshNetUI();
+  setTimeout(startDemo, 50);
 }
 function showOver(title, sub, win) {
   S.over = true;
@@ -1021,7 +1080,7 @@ function showOver(title, sub, win) {
   Snd.play(win ? 'ready' : 'alert');
 }
 function togglePause() {
-  if (!S.running || S.over) return;
+  if (!S.running || S.over || S.demo) return;
   const open = $('pause').classList.contains('hidden');
   if (open) { showScreen('pause'); if (S.mode === 'offline') S.paused = true; }
   else { showScreen(null); S.paused = false; S.last = S.simLast = performance.now(); }
@@ -1077,6 +1136,7 @@ function frame(ts) {
   S.miniT -= dt;
   if (S.miniT <= 0) { S.miniT = 0.25; updateMini(); }
   drawMini();
+  { const wx = R3D.weather(); Snd.ambient(wx.kind, S.paused || S.demo ? 0 : wx.I); }
   S.ambT = (S.ambT === undefined ? 8 : S.ambT) - dt;
   if (S.ambT <= 0) {
     S.ambT = 9 + Math.random() * 10;
@@ -1087,7 +1147,18 @@ function frame(ts) {
   if (S.saveT <= 0) { S.saveT = 20; saveGame(); }
   S.uiT -= dt;
   if (S.uiT <= 0) { S.uiT = 0.15; updateSidebar(); }
-  if (w.winner >= 0 && !S.over) {
+  if (S.demo) {
+    S.dirT -= dt;
+    if (S.dirT <= 0) {
+      S.dirT = 7 + Math.random() * 5;
+      const fight = w.ents.filter(e => !e.dead && e.kind === 'u' && e.target && e.team !== 2);
+      const any = fight.length ? fight : w.ents.filter(e => !e.dead && e.kind === 'b');
+      const t = any[(Math.random() * any.length) | 0];
+      if (t) S.dirTo = { x: t.x, y: t.y, z: 1.05 + Math.random() * 0.5 };
+    }
+    if (S.dirTo) { const k = Math.min(1, dt * 0.35); S.cam.x += (S.dirTo.x - S.cam.x) * k; S.cam.y += (S.dirTo.y - S.cam.y) * k; S.cam.z += (S.dirTo.z - S.cam.z) * k * 0.5; clampCam(); }
+    if (w.winner >= 0 && !S.demoEnd) { S.demoEnd = true; setTimeout(() => { S.demoEnd = false; if (S.demo) startDemo(); }, 4000); }
+  } else if (w.winner >= 0 && !S.over) {
     if (w.winner === 2) showOver('Draw', 'Both bases were destroyed.', null);
     else if (w.winner === S.myTeam) showOver('Victory!', 'The enemy base has been destroyed.', true);
     else showOver('Defeat', 'Your base has fallen.', false);
@@ -1159,6 +1230,16 @@ function setupMenus() {
   });
   try { const d = localStorage.getItem('if-diff'); if (d) { const b = document.querySelector(`#diff button[data-d="${d}"]`); if (b) b.click(); } } catch (e) { /* ignore */ }
   $('bPlay').onclick = () => { Snd.unlock(); startGame({ mode: 'offline', seed: S.mapSeed, map: S.mapType, animals: S.animals, myTeam: 0 }); newSeed(); };
+  const seg = (id, key, apply) => {
+    for (const b of document.querySelectorAll('#' + id + ' button')) b.addEventListener('click', () => {
+      for (const x of document.querySelectorAll('#' + id + ' button')) x.classList.toggle('on', x === b);
+      apply(b.dataset.v); try { localStorage.setItem(key, b.dataset.v); } catch (e) { /* ignore */ }
+    });
+    let v = null; try { v = localStorage.getItem(key); } catch (e) { /* ignore */ }
+    if (v) { const b = document.querySelector('#' + id + ' button[data-v="' + v + '"]'); if (b) b.click(); }
+  };
+  seg('todSel', 'if-tod', v => { S.tod = v; });
+  seg('wxSel', 'if-wx', v => { S.weatherOn = v === 'on'; });
   for (const b of document.querySelectorAll('#wild button')) b.addEventListener('click', () => {
     S.animals = b.dataset.w === 'on';
     for (const x of document.querySelectorAll('#wild button')) x.classList.toggle('on', x === b);
@@ -1207,6 +1288,7 @@ function setupMenus() {
     catch (e) { toast('That save could not be loaded', 'bad'); clearSave(); stopGame(); }
   };
   refreshContinue();
+  setTimeout(startDemo, 300); // live AI battle behind the menu
   $('bHelpBack').onclick = () => showScreen('menu');
   $('bResume').onclick = () => togglePause();
   $('bSurrender').onclick = () => { showScreen(null); S.paused = false; issue({ t: 'surrender' }); if (S.mode === 'offline') S.world.winner = 1; };
@@ -1249,7 +1331,7 @@ function init() {
   try {
     const q = (() => { try { return localStorage.getItem('if-gfx'); } catch (e) { return null; } })();
     if (q) R3D.setQuality(q);
-    R3D.init($('view3d'), { S, visibleEnt, ghost: ghostInfo, onModels: () => { if (S.running) buildSidebar(); } });
+    R3D.init($('view3d'), { S, visibleEnt, ghost: ghostInfo, onModels: () => { if (S.running) buildSidebar(); }, onThunder: () => { if (S.running) Snd.play('thunder', 0.8); } });
   }
   catch (err) {
     $('bPlay').disabled = $('bHost').disabled = $('bJoin').disabled = true;

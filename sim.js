@@ -61,6 +61,7 @@ const WILDLIFE = {
   autumn: [['boar', 2, 4, false, 'a herd of wild boar is charging!'], ['bear', 1, 2, false, 'a wild bear is on the prowl!']],
 };
 const ANIMAL = 2;
+const RANKS = ['Recruit', 'Veteran', 'Elite', 'Heroic'];
 const QUEUE_FROM = { inf: 'barracks', veh: 'factory', air: 'airfield', sea: 'navalyard' };
 
 // aa: can hit aircraft; ag: false = cannot hit ground or sea targets
@@ -776,7 +777,7 @@ class World {
     if (src.L === 'air') f.a1 = 1;
     if (t.L === 'air') f.a2 = 1;
     this.fxOut.push(f);
-    const h = { at: this.time + (W.flight || 0), tid: t.id, dmg: W.dmg, wt: W.type, team: src.team, aid: src.id };
+    const h = { at: this.time + (W.flight || 0), tid: t.id, dmg: W.dmg * (1 + 0.15 * (src.rank || 0)), wt: W.type, team: src.team, aid: src.id };
     if (W.flight) this.pending.push(h); else this.applyHit(h);
   }
 
@@ -811,12 +812,23 @@ class World {
       const T = this.teams[t.team];
       if (this.time - T.alertT > 15) { T.alertT = this.time; this.note(t.team, t.kind === 'b' ? 'Our base is under attack!' : 'Harvester under attack!', 'alert'); }
     }
-    if (t.hp <= 0) this.kill(t, team);
+    if (t.hp <= 0) this.kill(t, team, aid);
   }
 
-  kill(e, byTeam) {
+  kill(e, byTeam, aid) {
     if (e.dead) return;
     e.dead = true; e.hp = 0;
+    // veterancy: the killer earns experience; ranks at 2 / 5 / 9 points (buildings count double)
+    const a = aid && this.byId.get(aid);
+    if (a && !a.dead && a.kind === 'u' && a.team !== ANIMAL) {
+      a.xp = (a.xp || 0) + (e.kind === 'b' ? 2 : 1);
+      const rank = a.xp >= 9 ? 3 : a.xp >= 5 ? 2 : a.xp >= 2 ? 1 : 0;
+      if (rank > (a.rank || 0)) {
+        a.rank = rank;
+        this.fxOut.push({ k: 'promote', x: a.x | 0, y: a.y | 0, r: rank, team: a.team });
+        this.note(a.team, UNITS[a.type].name + ' promoted to ' + RANKS[rank], 'unit');
+      }
+    }
     if (e.team === ANIMAL) {
       const T = this.teams[byTeam];
       if (T && UNITS[e.type].bounty) { T.credits += UNITS[e.type].bounty; this.note(byTeam, UNITS[e.type].name + ' killed: +$' + UNITS[e.type].bounty, null); }
@@ -841,6 +853,7 @@ class World {
 
   // ---- per-tick updates
   updateUnit(u, dt) {
+    if (u.rank >= 2 && u.hp < u.maxHp && this.time - u.lastHit > 3) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * (u.rank === 3 ? 0.02 : 0.01) * dt);
     const d = UNITS[u.type];
     if (u.type === 'harvester') { this.updateHarvester(u, dt); this.moveUnit(u, dt); return; }
     if (d.fly) { this.updateJet(u, d, dt); return; }
@@ -1487,7 +1500,7 @@ class AI {
 
 const IF = {
   TILE, MAP_W, MAP_H, MAP_N, GRASS, WATER, ROCK, SAND, HARV_CAP, SILO_TIME, NUKE_R,
-  BUILDINGS, UNITS, WEAPONS, ARMOR, TYPE_LIST, TYPE_IDX, World, AI, AI_LEVELS, ANIMAL,
+  BUILDINGS, UNITS, WEAPONS, ARMOR, TYPE_LIST, TYPE_IDX, World, AI, AI_LEVELS, ANIMAL, RANKS,
   angDiff, turnToward, mulberry32, genMap, canHit, MAPS,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = IF;
