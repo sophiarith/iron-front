@@ -1,5 +1,5 @@
 /* Iron Front service worker: caches the game so it works fully offline. */
-const CACHE = 'ironfront-v1';
+const CACHE = 'ironfront-v2';
 const LOCAL = ['./', './index.html', './sim.js', './game.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 const REMOTE = ['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 

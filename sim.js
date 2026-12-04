@@ -6,6 +6,7 @@
 const TILE = 32, MAP_W = 80, MAP_H = 80, MAP_N = MAP_W * MAP_H;
 const GRASS = 0, WATER = 1, ROCK = 2, SAND = 3;
 const HARV_CAP = 600;
+const BUILD_SPEED = 2.5; // global multiplier: higher = faster construction and training
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
 
 // ---------------------------------------------------------------- definitions
@@ -867,7 +868,7 @@ class World {
   }
 
   updateProduction(T, dt) {
-    const pf = (T.powerUse > T.powerProd ? 0.45 : 1) * T.buildMult;
+    const pf = (T.powerUse > T.powerProd ? 0.45 : 1) * T.buildMult * BUILD_SPEED;
     const bp = T.bprod;
     if (bp && !bp.ready && T.has.hq) {
       bp.prog += dt * pf / BUILDINGS[bp.type].time;
