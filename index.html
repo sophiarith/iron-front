@@ -52,6 +52,12 @@ h2{margin:0 0 10px;font-size:22px}
 .foot{margin-top:10px;text-align:center;font-size:12px}
 .code{font:800 44px/1 ui-monospace,monospace;letter-spacing:8px;text-align:center;padding:16px;background:#0b0f14;border:1px dashed var(--acc);border-radius:12px;color:var(--acc);margin:10px 0}
 .btnrow{display:flex;gap:8px} .btnrow .big{flex:1}
+#groupbar{position:absolute;left:8px;left:max(8px,env(safe-area-inset-left));top:54px;display:flex;gap:5px;z-index:2}
+#groupbar button{position:relative;width:38px;height:38px;border-radius:9px;background:rgba(13,17,23,.78);border:1px solid var(--line);color:var(--dim);font-weight:800;font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none}
+#groupbar button.has{color:var(--text);border-color:#4a5a70}
+#groupbar button.on{background:var(--acc);color:#1a1200;border-color:var(--acc)}
+#groupbar button span{position:absolute;right:2px;bottom:1px;font-size:9px;font-weight:700;opacity:.85}
+body.demo #groupbar{display:none !important}
 /* live battle behind the main menu */
 body.demo #topbar, body.demo #side, body.demo #cmdbar, body.demo #toast, body.demo #placebar { display: none !important }
 body.demo #view { pointer-events: none }
@@ -225,6 +231,9 @@ body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -w
       <li><b>Airfield</b> → Attack Helicopters and Strike Jets. Only rifles, rockets, buggies, pillboxes, gunboats, jets and <b>SAM Sites</b> can hit aircraft — tanks can't.</li>
       <li><b>Naval Yard</b> must be built beside water. Each base has a canal to the river, so Gunboats and Missile Destroyers can sail to the enemy.</li>
       <li><b>Missile Launcher</b> trucks (War Factory) hit from long range.</li>
+      <li><b>Investigator</b> (Barracks): hidden from enemy units unless they get very close. Send it into an enemy building to reveal all enemy forces for 90s (Radar: 3 min; Power Plant: also cuts their power for 45s).</li>
+      <li><b>Thief</b> (Barracks): send into an enemy Ore Refinery to steal 50% of their credits, or their HQ for 30%.</li>
+      <li><b>Army groups</b>: the <b>1 2 3 4</b> buttons — <b>hold</b> one to save your selected units as that group, <b>tap</b> to select the group, <b>double-tap</b> to jump to it (keyboard: <kbd>Ctrl</kbd>+number / number).</li>
       <li><b>Veterans</b>: units that get kills are promoted — ★ Veteran, ★★ Elite, ★★★ Heroic. Each rank adds 15% damage; Elite and Heroic units slowly heal themselves.</li>
       <li><b>Weather &amp; time of day</b> (menu): rain and thunderstorms, sandstorms, snowfall and falling leaves depending on the map; play by day, at sunset or at night (lit windows and headlights).</li>
       <li><b>Radar Station</b> sees far and shows enemy units (and wild animals) as blips on the minimap within its range.</li>
@@ -299,6 +308,9 @@ body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -w
       <button class="tb" id="bMenuTop" title="Menu">☰</button>
     </div>
     <div id="toast"></div>
+    <div id="groupbar" title="Army groups: hold to save the selection, tap to select, double-tap to jump">
+      <button data-g="1">1<span></span></button><button data-g="2">2<span></span></button><button data-g="3">3<span></span></button><button data-g="4">4<span></span></button>
+    </div>
     <div id="cmdbar">
       <button class="cb" id="bBox"><i>⬚</i>Box</button>
       <button class="cb" id="bAmove"><i>⚔</i>A-Move</button>

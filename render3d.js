@@ -532,6 +532,8 @@ const MODEL_DEF = {
   destroyer: { file: 'destroyer', len: 56, yaw: Math.PI, sink: 0.3 },
   rifle: { file: 'soldier2', height: 15.5, yaw: Math.PI / 2, anim: true },
   rocket: { file: 'soldier2', height: 15.5, yaw: Math.PI / 2, anim: true, tube: true },
+  spy: { file: 'soldier2', height: 15.5, yaw: Math.PI / 2, anim: true, paint: [0.66, 0.56, 0.4], hat: true },
+  thief: { file: 'soldier2', height: 15, yaw: Math.PI / 2, anim: true, paint: [0.2, 0.2, 0.24], bag: true },
   pillbox: { file: 'pillbox', len: 30, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.36] },
   turret: { file: 'turret', len: 30, yaw: Math.PI / 2, head: true, recolor: [0.44, 0.47, 0.5] },
   sam: { file: 'sam', len: 28, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.32] },
@@ -640,6 +642,16 @@ function realModel(type, team) {
     r.cur = r.acts.aim; r.cur.play();
     r.mixer.update(Math.random());
     r.legs = null; r.inf = true;
+  }
+  if (d.hat) {
+    // investigator's fedora
+    const hat = mesh(G('fedora', () => new MB().cyl(3.4, 3.4, 0.5, 0x3a2a1c, 0, 0, 0, 14).cyl(1.9, 2.2, 2.4, 0x3a2a1c, 0, 0.4, 0, 12).cyl(2.25, 2.25, 0.6, 0x1a1a1a, 0, 0.9, 0, 12)));
+    hat.position.set(0, 15.2 / UNIT_VIS, 0); root.add(hat);
+  }
+  if (d.bag) {
+    // thief's loot sack
+    const bag = mesh(G('lootbag', () => new MB().sph(3, 0x8a7a55, 0, 0, 0, 1, 1.1, 1, 8).cyl(0.8, 1.2, 1.4, 0x6a5a40, 0, 2.8, 0, 8)));
+    bag.position.set(-3.4 / UNIT_VIS, 9.5 / UNIT_VIS, 0); root.add(bag);
   }
   if (d.tube) {
     const tube = mesh(G('rtube', () => new MB().cylX(0.9, 10, C.olive, -4, 0, 0).cylX(1.15, 1, C.dark, 5.6, 0, 0)));
@@ -1573,6 +1585,12 @@ function fx(f) {
     return;
   }
   if (f.k === 'fix') { const y = heightAt(f.x, f.y) + 12; for (let k = 0; k < 4; k++) FIRE.add(f.x + rnd(-6, 6), y, f.y + rnd(-6, 6), rnd(-10, 10), rnd(20, 45), rnd(-10, 10), rnd(0.3, 0.6), 2.4, 0, [0.6, 0.95, 1], [0.3, 0.6, 1], 1, 1, 90); return; }
+  if (f.k === 'infil') {
+    const col = f.a === 'thief' ? [1, 0.85, 0.25] : [0.45, 0.75, 1];
+    for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, v = rnd(20, 60); FIRE.add(f.x, heightAt(f.x, f.y) + 10, f.y, Math.cos(a) * v, rnd(30, 90), Math.sin(a) * v, rnd(0.6, 1.2), 3.5, 0, col, col, 1, 1, 80); }
+    puff(f.x, f.y, 8, COL.white, 0.4);
+    return;
+  }
   if (f.k === 'promote') {
     const y = heightAt(f.x, f.y) + 16;
     for (let k = 0; k < 18; k++) { const a = Math.random() * 6.283, v = rnd(20, 45); FIRE.add(f.x, y, f.y, Math.cos(a) * v, rnd(30, 70), Math.sin(a) * v, rnd(0.6, 1.1), 3.2, 0, [1, 0.9, 0.4], [1, 0.75, 0.2], 1, 1.2, 60); }
@@ -1773,7 +1791,7 @@ function syncEnts(dt, t) {
   for (const [id, r] of ents3) {
     if (r.f === frameNo) continue;
     if (r.obj.visible && r.animal) { if (r.sel) r.sel.visible = false; r.obj.traverse(m => { if (m.isMesh && m.material && m.material.color === undefined) m.visible = false; }); wrecks.push({ o: r.obj, t: 0, mode: 'corpse', mixer: r.mixer }); }
-    else if (r.obj.visible && r.kind === 'u' && r.type !== 'rifle' && r.type !== 'rocket') toWreck(r);
+    else if (r.obj.visible && r.kind === 'u' && !r.inf && !UNITS[r.type].infil && r.type !== 'rifle' && r.type !== 'rocket') toWreck(r);
     else scene.remove(r.obj);
     ents3.delete(id);
   }

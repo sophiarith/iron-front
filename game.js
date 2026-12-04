@@ -9,7 +9,7 @@ const NET_PREFIX = 'ironfront-rts-v1-';
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const TABS = {
   base: ['power', 'barracks', 'refinery', 'factory', 'radar', 'pillbox', 'turret', 'sam', 'airfield', 'navalyard', 'silo'],
-  inf: ['rifle', 'rocket'], veh: ['jeep', 'tank', 'heavy', 'mlauncher', 'harvester'], air: ['heli', 'jet'], sea: ['gunboat', 'destroyer'],
+  inf: ['rifle', 'rocket', 'spy', 'thief'], veh: ['jeep', 'tank', 'heavy', 'mlauncher', 'harvester'], air: ['heli', 'jet'], sea: ['gunboat', 'destroyer'],
 };
 
 const S = {
@@ -331,6 +331,13 @@ function render(dt) {
     g.fillStyle = hp > 0.6 ? '#4be06a' : hp > 0.3 ? '#f0c43a' : '#f0503a';
     g.fillRect(x, y, bw * hp, 4);
   }
+  g.font = 'bold 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const k in S.groups) for (const e of groupUnits(k)) {
+    const p = R3D.toScreen(e.x, e.y, R3D.baseY(e));
+    if (p.z > 1 || p.x < -20 || p.x > VW + 20 || p.y < -20 || p.y > VH + 20) continue;
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(p.x + e.r * z * 0.6 - 1, p.y + 3, 11, 12);
+    g.fillStyle = '#e8f0ff'; g.fillText(k, p.x + e.r * z * 0.6 + 4.5, p.y + 9.5);
+  }
   g.fillStyle = '#ffd34a'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1;
   for (const e of w.ents) {
     if (e.dead || e.kind !== 'u' || !e.rank || !visibleEnt(e)) continue;
@@ -440,7 +447,16 @@ function selectSameType(type) {
 function command(hit, x, y) {
   const units = selUnits(), ids = units.map(u => u.id);
   if (!ids.length) return;
-  if (hit && hit.team !== S.myTeam) { issue({ t: 'attack', ids, target: hit.id }); marker(hit.x, hit.y, '#ff4030'); }
+  if (hit && hit.team !== S.myTeam) {
+    const covert = units.filter(u => UNITS[u.type].infil), fighters = units.filter(u => !UNITS[u.type].infil);
+    if (covert.length && hit.kind === 'b') {
+      const ok = covert.filter(u => UNITS[u.type].infil === 'spy' || hit.type === 'refinery' || hit.type === 'hq');
+      if (ok.length) { issue({ t: 'infiltrate', ids: ok.map(u => u.id), target: hit.id }); toast(ok.length + ' agent(s) heading for the enemy ' + BUILDINGS[hit.type].name, 'good'); }
+      else toast('A Thief can only rob a Refinery or HQ', 'bad');
+    }
+    if (fighters.length) issue({ t: 'attack', ids: fighters.map(u => u.id), target: hit.id });
+    marker(hit.x, hit.y, '#ff4030');
+  }
   else {
     const ti = tileOf(x, y);
     if (units.every(u => u.type === 'harvester') && S.world.map.ore[ti] > 0) issue({ t: 'harvest', ids, tile: ti });
@@ -636,17 +652,47 @@ function setupInput() {
     else if (k === 'q' || (k === 'a' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); selectArmy(); }
     else if (k === 'delete' || k === 'backspace') sellSelected();
     else if (/^[1-9]$/.test(e.key)) {
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); S.groups[e.key] = [...S.sel]; toast('Group ' + e.key + ' assigned'); }
-      else if (S.groups[e.key]) {
-        const ids = S.groups[e.key].filter(id => S.world.byId.has(id));
-        const again = S.lastGroup === e.key && performance.now() - S.lastGroupT < 400;
-        S.sel = new Set(ids); S.lastGroup = e.key; S.lastGroupT = performance.now();
-        if (again && ids.length) { const u = S.world.byId.get(ids[0]); centerOn(u.x, u.y); }
-      }
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); setGroup(e.key); }
+      else recallGroup(e.key);
     }
   });
   window.addEventListener('keyup', e => { delete S.keys[e.key]; });
   window.addEventListener('blur', () => { S.keys = {}; });
+}
+/* ---- army groups: hold a button (or Ctrl+number) to save the selection, tap to select, double-tap to jump to it */
+function groupUnits(k) { return (S.groups[k] || []).map(id => S.world.byId.get(id)).filter(e => e && !e.dead && e.team === S.myTeam); }
+function setGroup(k) {
+  const ids = selUnits().map(u => u.id);
+  for (const g in S.groups) S.groups[g] = S.groups[g].filter(id => !ids.includes(id)); // a unit belongs to one group
+  if (ids.length) { S.groups[k] = ids; toast('Group ' + k + ': ' + ids.length + ' unit' + (ids.length > 1 ? 's' : '') + ' assigned', 'good'); Snd.play('ready', 0.5); }
+  else { delete S.groups[k]; toast('Group ' + k + ' cleared'); }
+  updateGroupBar();
+}
+function recallGroup(k) {
+  const us = groupUnits(k);
+  if (!us.length) { toast(IS_TOUCH ? 'Hold ' + k + ' to save the selected units as group ' + k : 'Ctrl+' + k + ' saves the selected units as group ' + k); return; }
+  const again = S.lastGroup === k && performance.now() - S.lastGroupT < 450;
+  S.sel = new Set(us.map(u => u.id)); S.lastGroup = k; S.lastGroupT = performance.now();
+  if (again) { let x = 0, y = 0; for (const u of us) { x += u.x; y += u.y; } centerOn(x / us.length, y / us.length); }
+  Snd.play('select');
+}
+function updateGroupBar() {
+  for (const b of document.querySelectorAll('#groupbar button')) {
+    const n = groupUnits(b.dataset.g).length;
+    b.querySelector('span').textContent = n || '';
+    b.classList.toggle('has', n > 0);
+    b.classList.toggle('on', n > 0 && groupUnits(b.dataset.g).every(u => S.sel.has(u.id)));
+  }
+}
+function setupGroupBar() {
+  for (const b of document.querySelectorAll('#groupbar button')) {
+    let timer = null, held = false;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); Snd.unlock(); held = false; timer = setTimeout(() => { held = true; setGroup(b.dataset.g); }, 450); });
+    const up = () => { if (timer) clearTimeout(timer); timer = null; if (!held) recallGroup(b.dataset.g); held = true; };
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointerleave', () => { if (timer) clearTimeout(timer); timer = null; held = true; });
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
 }
 function centerOnBase() {
   const hq = S.world.ents.find(e => e.team === S.myTeam && e.type === 'hq') || S.world.ents.find(e => e.team === S.myTeam);
@@ -769,6 +815,7 @@ function updateSidebar() {
   updateSelInfo();
   $('bAmove').classList.toggle('on', S.amove);
   $('bAutoRep').classList.toggle('on', T.autoRep !== false);
+  updateGroupBar();
   const nb = $('bNuke');
   nb.classList.toggle('hidden', !T.has.silo);
   if (T.has.silo) {
@@ -803,6 +850,8 @@ function updateSelInfo() {
     const p = Math.round(e.hp / e.maxHp * 100);
     let extra = '';
     if (e.type === 'harvester') extra = `<div class="dim">Ore: ${Math.round((e.cargo || 0) / HARV_CAP * 100)}%</div>`;
+    if (e.team === S.myTeam && e.type === 'spy') extra = '<div class="dim">Hidden from enemy units unless very close. Tap an enemy building to infiltrate it: reveals enemy forces (Radar: longer, Power Plant: also cuts power).</div>';
+    if (e.team === S.myTeam && e.type === 'thief') extra = '<div class="dim">Tap an enemy Ore Refinery (steals 50% of their credits) or HQ (30%).</div>';
     const sell = e.kind === 'b' && e.team === S.myTeam && e.type !== 'hq' ? `<button class="sm" id="bSell">Sell +${Math.round(def.cost * 0.5 * e.hp / e.maxHp)}</button>` : '';
     const fix = e.kind === 'b' && e.team === S.myTeam && (e.hp < e.maxHp || e.rep) ? `<button class="sm${e.rep ? ' on' : ''}" id="bRepair">🔧 ${e.rep ? 'Repairing…' : 'Repair'}</button>` : '';
     const rk = e.rank ? ' <span style="color:#ffd34a">' + '★'.repeat(e.rank) + ' ' + window.IF.RANKS[e.rank] + '</span>' : '';
@@ -1312,6 +1361,7 @@ function setupMenus() {
   $('bBase').onclick = () => centerOnBase();
   $('bDesel').onclick = () => { S.sel.clear(); S.amove = false; S.nukeMode = false; };
   $('bNuke').onclick = () => { Snd.unlock(); armNuke(); };
+  setupGroupBar();
   $('bAutoRep').onclick = () => {
     const on = myT().autoRep === false;
     issue({ t: 'autorep', on });

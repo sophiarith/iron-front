@@ -42,6 +42,10 @@ const UNITS = {
   gunboat:   { name: 'Gunboat',        cost: 700,  hp: 380, speed: 72, armor: 'ship', weapon: 'boatgun',  sight: 7,   time: 8,  from: 'navalyard', r: 13, cat: 'sea', move: 'sea', turn: 3 },
   destroyer: { name: 'Missile Destroyer', cost: 1800, hp: 950, speed: 44, armor: 'ship', weapon: 'shipmiss', sight: 8, time: 14, from: 'navalyard', r: 18, cat: 'sea', move: 'sea', turn: 1.6 },
 };
+// Covert infantry: no weapon; walk into an enemy building to infiltrate it.
+UNITS.spy = { name: 'Investigator', cost: 500, hp: 60, speed: 44, armor: 'inf', weapon: null, sight: 9, time: 5, from: 'barracks', r: 5, cat: 'inf', infil: 'spy', stealth: true };
+UNITS.thief = { name: 'Thief', cost: 500, hp: 55, speed: 50, armor: 'inf', weapon: null, sight: 6, time: 5, from: 'barracks', r: 5, cat: 'inf', infil: 'thief' };
+const THIEF_TARGETS = { refinery: 0.5, hq: 0.3 };
 // Wild animals: neutral team 2, spawned by random events, hunt the nearest unit of either player.
 UNITS.wolf = { name: 'Wolf', cost: 0, hp: 85, speed: 74, armor: 'inf', weapon: 'bite', sight: 9, time: 0, from: null, r: 7, cat: 'animal', bounty: 60 };
 UNITS.bear = { name: 'Bear', cost: 0, hp: 340, speed: 52, armor: 'light', weapon: 'maul', sight: 8, time: 0, from: null, r: 11, cat: 'animal', bounty: 180, turn: 5 };
@@ -553,6 +557,7 @@ class World {
       if (e.dead || e.team === src.team) continue;
       if (unitsOnly && e.kind !== 'u') continue;
       if (W && !canHit(W, e)) continue;
+      if (e.kind === 'u' && UNITS[e.type].stealth && this.distTo(src, e) > 2.5 * TILE) continue;
       const d = this.distTo(src, e);
       if (d > range) continue;
       const s = e.kind === 'b' ? d + 48 : d;
@@ -677,10 +682,18 @@ class World {
         if (us.length && Number.isFinite(c.x) && Number.isFinite(c.y)) this.groupMove(us, c.x, c.y, c.t === 'amove');
         break;
       }
+      case 'infiltrate':
       case 'attack': {
         const t = this.byId.get(c.target);
         if (!t || t.dead || t.team === team) return;
         for (const u of this.ownUnits(team, c.ids)) {
+          const inf = UNITS[u.type].infil;
+          if (inf) {
+            if (t.kind !== 'b' || t.team === ANIMAL || (inf === 'thief' && !THIEF_TARGETS[t.type])) continue;
+            u.order = { t: 'infil', target: t.id }; u.target = null; u.path = null; u.repathT = 0;
+            continue;
+          }
+          if (c.t === 'infiltrate') continue;
           if (!canHit(WEAPONS[UNITS[u.type].weapon], t)) continue;
           u.order = { t: 'attack' }; u.target = t.id; u.autoT = false; u.path = null; u.repathT = 0;
         }
@@ -863,6 +876,7 @@ class World {
     if (u.type === 'harvester') { this.updateHarvester(u, dt); this.moveUnit(u, dt); return; }
     if (d.fly) { this.updateJet(u, d, dt); return; }
     if (u.team === ANIMAL) { this.updateAnimal(u, d, dt); return; }
+    if (d.infil) { this.updateCovert(u, d, dt); return; }
     u.cool -= dt; u.scanT -= dt; u.repathT -= dt;
     let t = u.target ? this.byId.get(u.target) : null;
     if (u.target && (!t || t.dead)) {
@@ -935,6 +949,36 @@ class World {
       }
     }
     this.moveUnit(u, dt);
+  }
+
+  updateCovert(u, d, dt) {
+    u.repathT -= dt;
+    if (u.order.t === 'infil') {
+      const b = this.byId.get(u.order.target);
+      if (!b || b.dead || b.team === u.team) { u.order = { t: 'idle' }; u.path = null; }
+      else if (this.distTo(u, b) < 0.7 * TILE) { this.infiltrate(u, d, b); return; }
+      else if (!u.path || u.repathT <= 0) { u.repathT = 1.5; this.setPath(u, b.x, (b.ty + b.h) * TILE + 6); }
+    } else if ((u.order.t === 'move' || u.order.t === 'amove') && !u.path) u.order = { t: 'idle' };
+    this.moveUnit(u, dt);
+  }
+
+  infiltrate(u, d, b) {
+    const me = this.teams[u.team], foe = this.teams[b.team], bn = BUILDINGS[b.type].name;
+    u.dead = true; // the agent is used up
+    this.fxOut.push({ k: 'infil', x: b.x | 0, y: b.y | 0, a: d.infil });
+    if (d.infil === 'thief') {
+      const take = Math.min(4000, Math.floor(foe.credits * THIEF_TARGETS[b.type]));
+      foe.credits -= take; me.credits += take;
+      this.note(u.team, 'Thief stole $' + take + ' from the enemy ' + bn + '!', 'ready');
+      this.note(b.team, 'A thief stole $' + take + ' from your ' + bn + '!', 'alert');
+      return;
+    }
+    const secs = b.type === 'radar' ? 180 : 90;
+    me.revealUntil = Math.max(me.revealUntil || 0, this.time + secs);
+    let extra = '';
+    if (b.type === 'power') { foe.outageUntil = this.time + 45; extra = ' Their power is down for 45s.'; }
+    this.note(u.team, 'Investigator infiltrated the enemy ' + bn + ' — enemy forces revealed for ' + secs + 's.' + extra, 'ready');
+    this.note(b.team, 'Your ' + bn + ' was infiltrated! The enemy can see your forces.' + (extra ? ' Power sabotaged!' : ''), 'alert');
   }
 
   spawnAnimals() {
@@ -1188,7 +1232,7 @@ class World {
       if (Math.abs(angDiff(b.ta, ang)) < 0.12 && b.cool <= 0) {
         this.fire(b, t, d.weapon);
         const T = this.teams[b.team];
-        b.cool = W.cd * (T.powerUse > T.powerProd ? 2 : 1);
+        b.cool = W.cd * (T.powerUse > T.powerProd || T.outage ? 2 : 1);
       }
     }
   }
@@ -1223,7 +1267,8 @@ class World {
   }
 
   updateProduction(T, dt) {
-    const pf = (T.powerUse > T.powerProd ? 0.45 : 1) * T.buildMult * BUILD_SPEED;
+    T.reveal = (T.revealUntil || 0) > this.time; T.outage = (T.outageUntil || 0) > this.time;
+    const pf = (T.powerUse > T.powerProd || T.outage ? 0.45 : 1) * T.buildMult * BUILD_SPEED;
     const bp = T.bprod;
     if (bp && !bp.ready && T.has.hq) {
       bp.prog += dt * pf / BUILDINGS[bp.type].time;
@@ -1326,6 +1371,12 @@ class World {
 
   computeVis(team, vis, explored) {
     vis.fill(0);
+    const T = this.teams[team];
+    if (T && T.reveal) for (const e of this.ents) {
+      if (e.dead || e.team === team || e.team === ANIMAL) continue;
+      const cx = Math.floor(e.x / TILE), cy = Math.floor(e.y / TILE), R = e.kind === 'b' ? 2 : 1;
+      for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) if (x >= 0 && y >= 0 && x < MAP_W && y < MAP_H) { vis[y * MAP_W + x] = 1; explored[y * MAP_W + x] = 1; }
+    }
     for (const e of this.ents) {
       if (e.dead || e.team !== team) continue;
       const s = e.kind === 'b' ? BUILDINGS[e.type].sight : UNITS[e.type].sight;
@@ -1417,6 +1468,16 @@ class AI {
       this.want[cat] = pick;
       if (T.credits >= UNITS[pick].cost + reserve) { w.cmd(me, { t: 'train', type: pick }); this.want[cat] = null; }
     }
+    // covert ops: occasionally send a thief to the richest target or an investigator to radar/power
+    if (T.has.barracks && this.level !== 'easy' && w.time > 240 && T.credits > 1400 && !T.queues.inf.items.some(t => UNITS[t].infil) && Math.random() < (this.level === 'hard' ? 0.02 : 0.01)) {
+      w.cmd(me, { t: 'train', type: Math.random() < 0.6 ? 'thief' : 'spy' });
+    }
+    for (const u of mine) {
+      if (u.kind !== 'u' || !UNITS[u.type].infil || u.order.t === 'infil') continue;
+      const want = UNITS[u.type].infil === 'thief' ? ['refinery', 'hq'] : ['radar', 'power', 'factory', 'hq'];
+      const tgt = enemy.filter(e => e.kind === 'b' && e.team !== ANIMAL && want.includes(e.type)).sort((a, b) => want.indexOf(a.type) - want.indexOf(b.type))[0];
+      if (tgt) w.cmd(me, { t: 'infiltrate', ids: [u.id], target: tgt.id });
+    }
     // repair damaged buildings when there is spare money
     if (this.D.repair && T.credits > 600) for (const b of mine) if (b.kind === 'b' && !b.rep && b.hp < b.maxHp * 0.6 && w.time - b.lastHit > 3) w.cmd(me, { t: 'repair', id: b.id });
     // missile silo: hit the densest group of enemy buildings
@@ -1433,7 +1494,7 @@ class AI {
 
     // 3. Army
     for (const id of this.attackers) { const e = w.byId.get(id); if (!e || e.dead) this.attackers.delete(id); }
-    const army = mine.filter(e => e.kind === 'u' && UNITS[e.type].weapon);
+    const army = mine.filter(e => e.kind === 'u' && UNITS[e.type].weapon && e.team !== ANIMAL);
     const hurt = mine.find(e => (e.kind === 'b' || e.type === 'harvester') && w.time - e.lastHit < 3);
     if (hurt) {
       const def = army.filter(u => !this.attackers.has(u.id) && u.order.t === 'idle' && !u.target);
