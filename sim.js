@@ -212,6 +212,12 @@ function tryGenMap(seed, cfg) {
   // Clear base areas
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
     if (Math.hypot(x - bc[0][0], y - bc[0][1]) < 8.5) setT(x, y, GRASS);
+  // Harbour basin beside each base, joined to the canal, so a Naval Yard can be built early
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = Math.hypot(x - 15.5, (y - 17.8) * 1.15) + (R() - 0.5) * 0.4;
+    if (d < 2.5) setT(x, y, WATER);
+    else if (d < 3.4 && getT(x, y) === GRASS) setT(x, y, SAND);
+  }
   // Ore fields
   const field = (cx, cy, r, amt) => {
     for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
@@ -1230,6 +1236,34 @@ class World {
       else if (!alive[0]) this.winner = 1;
       else if (!alive[1]) this.winner = 0;
     }
+  }
+
+  // ---- save / load (single player). The map is rebuilt from its seed; only what changes is stored.
+  serialize() {
+    return {
+      v: 1, seed: this.seed, type: this.map.type, opts: this.opts, time: this.time, nextId: this.nextId,
+      ents: this.ents.filter(e => !e.dead), teams: this.teams, pending: this.pending, ore: Array.from(this.map.ore),
+      oreT: this.oreT, recalcT: this.recalcT, winT: this.winT, winner: this.winner, animalT: this.animalT, repairT: this.repairT || 0,
+      ais: this.ais.map(a => ({ team: a.team, level: a.level, t: a.t, wave: a.wave, attackers: [...a.attackers], placeFail: a.placeFail, noWater: a.noWater, want: a.want })),
+    };
+  }
+
+  static restore(d) {
+    if (!d || d.v !== 1) throw new Error('unsupported save');
+    const w = new World(d.seed, d.type, d.opts);
+    Object.assign(w, { time: d.time, nextId: d.nextId, pending: d.pending || [], oreT: d.oreT, recalcT: d.recalcT, winT: d.winT, winner: d.winner, animalT: d.animalT, repairT: d.repairT });
+    w.map.ore.set(d.ore);
+    w.teams = d.teams;
+    w.ents = d.ents; w.byId = new Map(d.ents.map(e => [e.id, e]));
+    w.bmap.fill(0);
+    for (const e of w.ents) if (e.kind === 'b') for (let y = e.ty; y < e.ty + e.h; y++) for (let x = e.tx; x < e.tx + e.w; x++) w.bmap[y * MAP_W + x] = e.id;
+    w.recalc();
+    w.ais = (d.ais || []).map(a => {
+      const ai = new AI(w, a.team, a.level);
+      Object.assign(ai, { t: a.t, wave: a.wave, attackers: new Set(a.attackers), placeFail: a.placeFail, noWater: a.noWater || 0, want: a.want || {} });
+      return ai;
+    });
+    return w;
   }
 
   computeVis(team, vis, explored) {

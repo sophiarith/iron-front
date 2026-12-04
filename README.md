@@ -34,6 +34,12 @@ Both players need internet for online matches; the host runs the simulation and 
 To tweak balance, edit the `BUILDINGS`, `UNITS` and `WEAPONS` tables at the top of `sim.js`. `BUILD_SPEED` there controls how fast everything is built.
 After changing files on a live site, bump `CACHE` in `sw.js` so installed copies update.
 
+## Saves and match history
+
+Single-player games autosave every 20 seconds, when the app goes to the background, and when you quit to the menu.
+**Continue** on the main menu resumes the last game. Finished games (and online games you leave) are recorded in
+**Match history** with result, map, difficulty, length and stats. Both live in the browser's local storage on that device.
+
 ## Credits
 
 Ground textures in `tex/` are from [Poly Haven](https://polyhaven.com) and are CC0 (public domain).

@@ -201,7 +201,8 @@ function ghostPos() {
 function ghostInfo() {
   const gp = ghostPos();
   if (!gp) return null;
-  return { type: S.placing, tx: gp.tx, ty: gp.ty, ok: S.world.canPlace(S.myTeam, S.placing, gp.tx, gp.ty) };
+  const spot = snapPlace(S.placing, gp.tx, gp.ty);
+  return spot ? { type: S.placing, tx: spot[0], ty: spot[1], ok: true } : { type: S.placing, tx: gp.tx, ty: gp.ty, ok: false };
 }
 
 /* ============================================================ minimap */
@@ -336,10 +337,28 @@ function finishBox(shift) {
   for (const e of pickList) S.sel.add(e.id);
   if (pickList.length) Snd.play('select');
 }
+// nearest legal spot within a few tiles of where the player tapped (forgiving placement on phones)
+function snapPlace(type, tx, ty) {
+  if (S.world.canPlace(S.myTeam, type, tx, ty)) return [tx, ty];
+  for (let r = 1; r <= 3; r++) {
+    let best = null, bd = 1e9;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !S.world.canPlace(S.myTeam, type, tx + dx, ty + dy)) continue;
+      const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = [tx + dx, ty + dy]; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
 function tryPlace() {
   const gp = ghostPos();
   if (!gp) return;
-  if (!S.world.canPlace(S.myTeam, S.placing, gp.tx, gp.ty)) { toast("Can't build there — must be clear ground near your base", 'bad'); Snd.play('error'); return; }
+  const spot = snapPlace(S.placing, gp.tx, gp.ty);
+  if (!spot) {
+    toast(BUILDINGS[S.placing].water ? 'A Naval Yard must touch water — build it at the harbour next to your base' : "Can't build there — must be clear ground near your base", 'bad');
+    Snd.play('error'); return;
+  }
+  gp.tx = spot[0]; gp.ty = spot[1];
   issue({ t: 'place', type: S.placing, tx: gp.tx, ty: gp.ty });
   Snd.play('place');
   cancelPlacing();
@@ -350,6 +369,13 @@ function startPlacing(type) {
   S.ghost = S.mouse && S.mouseIn ? screenToWorld(S.mouse.x, S.mouse.y) : screenToWorld(VW / 2, VH / 2);
   $('placeName').textContent = BUILDINGS[type].name;
   $('placebar').classList.remove('hidden');
+  if (BUILDINGS[type].water) {
+    toast('Place it touching the water at the harbour beside your base', 'good');
+    const b = S.world.map.bases[S.myTeam], sgn = S.myTeam === 0 ? 1 : -1;
+    // point the camera and the ghost at this base's harbour
+    const hx = (b.x + 1.5 + sgn * 6.5) * TILE, hy = (b.y + 1.5 + sgn * 6.8) * TILE;
+    centerOn(hx, hy); S.ghost = { x: hx - sgn * 2 * TILE, y: hy - sgn * 2 * TILE };
+  }
 }
 
 function setupInput() {
@@ -776,13 +802,22 @@ function showScreen(id) {
 }
 function startGame(opts) {
   S.mode = opts.mode; S.myTeam = opts.myTeam; S.diff = opts.diff || S.diff;
-  S.world = new World(opts.seed, opts.map, { animals: opts.animals !== false });
-  S.world.ais = [];
-  if (S.mode !== 'client') S.world.setupStart(4000);
-  if (S.mode === 'offline') S.world.ais.push(new AI(S.world, 1, S.diff));
-  if (S.mode === 'offline' && S.diff !== 'hard') S.world.teams[0].credits += S.diff === 'easy' ? 1500 : 500; // head start vs easier AI
+  const save = opts.restore;
+  if (save) {
+    S.diff = save.diff || S.diff;
+    S.world = World.restore(save.world);
+  } else {
+    S.world = new World(opts.seed, opts.map, { animals: opts.animals !== false });
+    S.world.ais = [];
+    if (S.mode !== 'client') S.world.setupStart(4000);
+    if (S.mode === 'offline') S.world.ais.push(new AI(S.world, 1, S.diff));
+    if (S.mode === 'offline' && S.diff !== 'hard') S.world.teams[0].credits += S.diff === 'easy' ? 1500 : 500; // head start vs easier AI
+  }
+  S.saveT = 20; S.recorded = false;
   S.sel.clear(); S.groups = {}; S.netFx = []; S.netNotes = [];
-  S.vis.fill(0); S.explored.fill(0); S.placing = null; S.amove = false; S.nukeMode = false; S.over = false; S.paused = false;
+  S.vis.fill(0); S.explored.fill(0);
+  if (save && save.explored) { try { const bin = atob(save.explored); for (let i = 0; i < MAP_N && i < bin.length; i++) S.explored[i] = bin.charCodeAt(i); } catch (e) { /* ignore */ } }
+  S.placing = null; S.amove = false; S.nukeMode = false; S.over = false; S.paused = false;
   S.firstSnap = false; S.acc = 0; S.selKey = ''; S.box = null;
   R3D.setWorld(S.world);
   $('placebar').classList.add('hidden');
@@ -794,13 +829,56 @@ function startGame(opts) {
   S.cam.z = clamp(Math.min(VW, VH) / (8 * TILE), 0.9, 1.7);
   const b = S.world.map.bases[S.myTeam];
   centerOn((b.x + 1.5) * TILE, (b.y + 1.5) * TILE);
+  if (save && save.cam) { S.cam.z = clamp(save.cam.z, ZMIN, ZMAX); centerOn(save.cam.x, save.cam.y); }
+  if (save && save.groups) S.groups = save.groups;
   buildSidebar();
   updateFog(); updateMini();
   S.running = true;
   S.last = S.simLast = performance.now();
+  if (save) { toast('Saved game restored', 'good'); return; }
   toast(S.mode === 'offline' ? 'Build a Power Plant, then a Refinery to start earning.' : 'Online match started — you are ' + (S.myTeam === 0 ? 'Blue' : 'Red') + '. Good luck!', 'good');
 }
+/* ============================================================ saving & match history */
+const SAVE_KEY = 'if-save-v1', HIST_KEY = 'if-history-v1';
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+function saveGame() {
+  if (!S.running || S.mode !== 'offline' || S.over || !S.world || S.world.winner >= 0) return;
+  let ex = ''; for (let i = 0; i < MAP_N; i++) ex += String.fromCharCode(S.explored[i]);
+  lsSet(SAVE_KEY, JSON.stringify({ when: Date.now(), diff: S.diff, map: S.world.map.type, t: S.world.time, world: S.world.serialize(),
+    explored: btoa(ex), cam: { x: S.cam.x, y: S.cam.y, z: S.cam.z }, groups: S.groups }));
+  refreshContinue();
+}
+function loadSave() { try { return JSON.parse(lsGet(SAVE_KEY)); } catch (e) { return null; } }
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } refreshContinue(); }
+const fmtTime = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+function refreshContinue() {
+  const sv = loadSave(), b = $('bContinue');
+  if (!b) return;
+  b.classList.toggle('hidden', !sv);
+  if (sv) b.textContent = '↻ Continue — ' + ((MAPS[sv.map] || {}).name || 'Skirmish') + ' · ' + fmtTime(sv.t || 0) + ' · ' + (sv.diff || '');
+}
+function recordMatch(result) {
+  if (!S.world || S.recorded) return;
+  S.recorded = true;
+  let list = []; try { list = JSON.parse(lsGet(HIST_KEY)) || []; } catch (e) { list = []; }
+  const st = S.world.teams[S.myTeam].stats;
+  list.unshift({ when: Date.now(), map: S.world.map.type, diff: S.mode === 'offline' ? S.diff : 'online', mode: S.mode, result, dur: Math.round(S.world.time),
+    built: st.built, killed: st.killed, lost: st.lost, harvested: st.harvested });
+  lsSet(HIST_KEY, JSON.stringify(list.slice(0, 60)));
+}
+function showHistory() {
+  let list = []; try { list = JSON.parse(lsGet(HIST_KEY)) || []; } catch (e) { list = []; }
+  const w = list.filter(m => m.result === 'win').length, l = list.filter(m => m.result === 'loss').length, d = list.length - w - l;
+  $('histTotals').innerHTML = list.length ? `<b class="good">${w} won</b> · <b class="bad">${l} lost</b>${d ? ' · ' + d + ' other' : ''} · ${list.length} game${list.length === 1 ? "" : "s"}` : 'No finished games yet.';
+  const label = { win: '<b class="good">Victory</b>', loss: '<b class="bad">Defeat</b>', draw: 'Draw', left: 'Left' };
+  $('histList').innerHTML = list.map(m => `<div class="hrow"><div>${label[m.result] || m.result}<span class="dim"> · ${(MAPS[m.map] || {}).name || m.map} · ${m.diff}</span></div>
+    <div class="dim">${new Date(m.when).toLocaleString()} · ${fmtTime(m.dur)} · built ${m.built} · destroyed ${m.killed} · lost ${m.lost} · $${m.harvested}</div></div>`).join('');
+  showScreen('history');
+}
 function stopGame() {
+  saveGame();
+  if (S.mode !== 'offline' && S.running && !S.over) recordMatch('left');
   S.running = false;
   Net.close();
   $('game').classList.add('hidden');
@@ -809,6 +887,8 @@ function stopGame() {
 }
 function showOver(title, sub, win) {
   S.over = true;
+  recordMatch(win === true ? 'win' : win === false ? 'loss' : S.world.winner === 2 ? 'draw' : 'left');
+  if (S.mode === 'offline') clearSave();
   updateFog();
   const st = S.world.teams[S.myTeam].stats;
   $('overTitle').textContent = title;
@@ -876,6 +956,8 @@ function frame(ts) {
   S.miniT -= dt;
   if (S.miniT <= 0) { S.miniT = 0.25; updateMini(); }
   drawMini();
+  S.saveT -= dt;
+  if (S.saveT <= 0) { S.saveT = 20; saveGame(); }
   S.uiT -= dt;
   if (S.uiT <= 0) { S.uiT = 0.15; updateSidebar(); }
   if (w.winner >= 0 && !S.over) {
@@ -987,6 +1069,17 @@ function setupMenus() {
   $('bJoin').onclick = join;
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   $('bHelp').onclick = () => showScreen('help');
+  $('bHistory').onclick = () => showHistory();
+  $('bHistBack').onclick = () => showScreen('menu');
+  $('bHistClear').onclick = () => { if (confirm('Clear all match history?')) { try { localStorage.removeItem(HIST_KEY); } catch (e) { /* ignore */ } showHistory(); } };
+  $('bContinue').onclick = () => {
+    Snd.unlock();
+    const sv = loadSave();
+    if (!sv) { refreshContinue(); return; }
+    try { startGame({ mode: 'offline', myTeam: 0, restore: sv }); }
+    catch (e) { toast('That save could not be loaded', 'bad'); clearSave(); stopGame(); }
+  };
+  refreshContinue();
   $('bHelpBack').onclick = () => showScreen('menu');
   $('bResume').onclick = () => togglePause();
   $('bSurrender').onclick = () => { showScreen(null); S.paused = false; issue({ t: 'surrender' }); if (S.mode === 'offline') S.world.winner = 1; };
@@ -1042,7 +1135,8 @@ function init() {
   setupInput(); setupMenus();
   window.addEventListener('resize', resize);
   if (window.ResizeObserver) new ResizeObserver(resize).observe(view.parentElement);
-  document.addEventListener('visibilitychange', () => { S.last = performance.now(); });
+  document.addEventListener('visibilitychange', () => { S.last = performance.now(); if (document.hidden) saveGame(); });
+  window.addEventListener('pagehide', () => saveGame());
   requestAnimationFrame(frame);
   setInterval(simTick, 1000 / 30);
   if (/[?&]debug\b/.test(location.search)) window.__IF = { S, AI, startGame, centerOn };
