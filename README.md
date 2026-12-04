@@ -82,4 +82,27 @@ Ground textures in `tex/` are from [Poly Haven](https://polyhaven.com) and are C
 | `a_hyena.glb` | Hyena | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/1oHM48-dY6O |
 | `a_boar.glb` | Boar | Poly by Google | CC-BY 3.0 | https://poly.pizza/m/57fSWum6F1P |
 
+Animal sounds in `sfx/` are CC0 recordings from [Freesound](https://freesound.org) (credit not required, given anyway):
+
+| File | Recording | Author | Source |
+|---|---|---|---|
+| `wolf_howl.mp3` | 22_Lobo_aullando.wav | JoseAgudelo | https://freesound.org/people/JoseAgudelo/sounds/472402/ |
+| `wolf_growl.mp3` | 30-wolfGrowling.wav | cazadordoblekatana | https://freesound.org/people/cazadordoblekatana/sounds/429123/ |
+| `wolf_cry.mp3` | 15-WolfCrying.wav | cazadordoblekatana | https://freesound.org/people/cazadordoblekatana/sounds/429109/ |
+| `bear_growl.mp3` | Bear Angry Growl | celldroid | https://freesound.org/people/celldroid/sounds/763026/ |
+| `bear_short.mp3` | growl6.wav | lendrick | https://freesound.org/people/lendrick/sounds/77637/ |
+| `tiger_roar.mp3` | tiger_roar.wav | Vaporpup | https://freesound.org/people/Vaporpup/sounds/571288/ |
+| `lion_grunt.mp3` | Lion Grunt.wav | 8bitmyketison | https://freesound.org/people/8bitmyketison/sounds/699928/ |
+| `hyena_laugh.mp3` | HyenaLaugh1.wav | sounagix | https://freesound.org/people/sounagix/sounds/680844/ |
+| `dog_growl.mp3` | Dog Shih Tzu Growling 03.wav | Glitchedtones | https://freesound.org/people/Glitchedtones/sounds/372537/ |
+| `dog_yelp.mp3` | Malinois Good Morning Yawn Yelp | qubodup | https://freesound.org/people/qubodup/sounds/827319/ |
+| `croc_growl.mp3` | CrocodilianTypeGrowl | Ovkovko | https://freesound.org/people/Ovkovko/sounds/825609/ |
+| `bite.mp3` | Bite (Cartoon Style) | Jofae | https://freesound.org/people/Jofae/sounds/353067/ |
+| `rattle.mp3` | Reptiles - Snake; Timber Rattlesnake, Rattle, Close Perspective | TheKingOfGeeks360 | https://freesound.org/people/TheKingOfGeeks360/sounds/855914/ |
+| `hiss.mp3` | hiss2.wav | Reitanna | https://freesound.org/people/Reitanna/sounds/343927/ |
+| `beetle.mp3` | Beetle Squark5.wav | warrenXG | https://freesound.org/people/warrenXG/sounds/502211/ |
+| `pig_grunt.mp3` | Pig.ogg | egomassive | https://freesound.org/people/egomassive/sounds/536746/ |
+| `pig_snort.mp3` | Pig - Snort 9 - 96kHz.wav | JarredGibb | https://freesound.org/people/JarredGibb/sounds/233158/ |
+| `pig_scream.mp3` | Pig - Scream 3 - 96kHz.wav | JarredGibb | https://freesound.org/people/JarredGibb/sounds/233153/ |
+
 Building pads, the airfield runway, the silo doors, effects and the fallback shapes are made in code.

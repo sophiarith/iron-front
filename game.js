@@ -34,9 +34,45 @@ const Snd = {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = b;
       this.master = this.ac.createGain(); this.master.gain.value = 0.45; this.master.connect(this.ac.destination);
+      this.loadClips();
     } catch (e) { this.ac = null; }
   },
-  // Synthesised animal voices (no audio files). One flexible voice: pitch glide, vibrato, tremolo ("growl"), filter.
+  // Real recorded animal sounds (CC0, see sfx/credits.json): clip, playback rate (pitch), max length, gain.
+  CLIPS: {
+    wolf_call: ['wolf_howl', 1, 3.2, 1], wolf_bite: ['wolf_growl', 1, 1.1, 1], wolf_die: ['wolf_cry', 1.05, 1.6, 0.9],
+    awolf_call: ['wolf_howl', 1.12, 3, 1], awolf_bite: ['wolf_growl', 1.1, 1.1, 1], awolf_die: ['wolf_cry', 1.15, 1.5, 0.9],
+    bear_call: ['bear_growl', 1, 2.6, 1.1], bear_bite: ['bear_short', 1, 1.3, 1], bear_die: ['bear_short', 0.78, 1.6, 0.9],
+    pbear_call: ['bear_growl', 0.86, 2.8, 1.1], pbear_bite: ['bear_short', 0.86, 1.4, 1], pbear_die: ['bear_short', 0.7, 1.7, 0.9],
+    tiger_call: ['tiger_roar', 1, 1.3, 1.1], tiger_bite: ['lion_grunt', 1.05, 1.2, 1], tiger_die: ['lion_grunt', 0.8, 1.6, 0.9],
+    hyena_call: ['hyena_laugh', 1, 2.4, 1], hyena_bite: ['dog_growl', 0.9, 1.2, 1], hyena_die: ['dog_yelp', 1.1, 1.2, 0.8],
+    croc_call: ['croc_growl', 1, 2.6, 1.1], croc_bite: ['bite', 0.7, 0.5, 1], croc_die: ['croc_growl', 0.8, 1.8, 0.9],
+    scorpion_call: ['rattle', 1, 1.3, 0.9], scorpion_bite: ['hiss', 1.1, 0.6, 0.9], scorpion_die: ['beetle', 0.9, 0.6, 0.9],
+    boar_call: ['pig_grunt', 0.9, 1.4, 1], boar_bite: ['pig_snort', 0.9, 0.7, 1], boar_die: ['pig_scream', 0.95, 1.2, 0.8],
+  },
+  buf: {}, loading: false,
+  loadClips() {
+    if (this.loading || !this.ac) return;
+    this.loading = true;
+    const files = [...new Set(Object.values(this.CLIPS).map(c => c[0]))];
+    for (const f of files) {
+      fetch('sfx/' + f + '.mp3').then(r => r.arrayBuffer()).then(a => new Promise((ok, no) => this.ac.decodeAudioData(a, ok, no))).then(b => {
+        let peak = 0.001; const d = b.getChannelData(0);
+        for (let i = 0; i < d.length; i += 4) peak = Math.max(peak, Math.abs(d[i]));
+        this.buf[f] = { b, norm: Math.min(4, 0.8 / peak) }; // even out loud and quiet recordings
+      }).catch(() => { /* keep the synthesised fallback */ });
+    }
+  },
+  clip(n, out, now) {
+    const c = this.CLIPS[n], B = c && this.buf[c[0]];
+    if (!B) return false;
+    const ac = this.ac, src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = B.b; src.playbackRate.value = c[1] * (0.96 + Math.random() * 0.08);
+    const len = Math.min(c[2], B.b.duration / src.playbackRate.value), v = B.norm * c[3] * 0.55;
+    g.gain.setValueAtTime(v, now); g.gain.setValueAtTime(v, now + Math.max(0, len - 0.25)); g.gain.linearRampToValueAtTime(0.0001, now + len);
+    src.connect(g); g.connect(out); src.start(now); src.stop(now + len + 0.05);
+    return true;
+  },
+  // Synthesised animal voices (fallback until the recordings have loaded). One flexible voice: pitch glide, vibrato, tremolo ("growl"), filter.
   voice(out, now, o) {
     const ac = this.ac, d = o.d, t0 = now + (o.at || 0);
     const osc = ac.createOscillator(); osc.type = o.w || 'sawtooth';
@@ -158,7 +194,7 @@ const Snd = {
       case 'missile': noise(0.6, 'bandpass', 900, 2400, 0.3); break;
       case 'launch': noise(2.5, 'lowpass', 300, 1200, 0.8); tone(2.5, 'sawtooth', 60, 140, 0.15); break;
       case 'nuke': noise(2.4, 'lowpass', 400, 30, 1); tone(1.6, 'sine', 50, 20, 0.9); break;
-      default: if (name.startsWith('an_')) this.animal(name.slice(3), out, now);
+      default: if (name.startsWith('an_') && !this.clip(name.slice(3), out, now)) this.animal(name.slice(3), out, now);
     }
   },
 };
