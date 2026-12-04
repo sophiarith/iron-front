@@ -768,6 +768,7 @@ function updateSidebar() {
   for (const tb of document.querySelectorAll('#tabs button')) tb.classList.toggle('alert', !!tabsReady[tb.dataset.tab]);
   updateSelInfo();
   $('bAmove').classList.toggle('on', S.amove);
+  $('bAutoRep').classList.toggle('on', T.autoRep !== false);
   const nb = $('bNuke');
   nb.classList.toggle('hidden', !T.has.silo);
   if (T.has.silo) {
@@ -884,7 +885,7 @@ function onNetClose() {
     showOver('Connection lost', 'The host left the game.', null);
   }
 }
-function teamState(T) { return { c: Math.floor(T.credits), pp: T.powerProd, pu: T.powerUse, b: T.bprod, q: T.queues, s: T.silo }; }
+function teamState(T) { return { c: Math.floor(T.credits), pp: T.powerProd, pu: T.powerUse, b: T.bprod, q: T.queues, s: T.silo, ar: T.autoRep }; }
 function sendSnap() {
   const w = S.world, e = [];
   for (const x of w.ents) {
@@ -933,7 +934,7 @@ function applySnap(m) {
   }
   w.recalc();
   const T = w.teams[1];
-  T.credits = m.tm.c; T.powerProd = m.tm.pp; T.powerUse = m.tm.pu; T.bprod = m.tm.b; T.queues = m.tm.q; T.silo = m.tm.s || 0;
+  T.credits = m.tm.c; T.powerProd = m.tm.pp; T.powerUse = m.tm.pu; T.bprod = m.tm.b; T.queues = m.tm.q; T.silo = m.tm.s || 0; T.autoRep = m.tm.ar !== false;
   for (let k = 0; k < m.ore.length; k += 2) w.map.ore[m.ore[k]] = m.ore[k + 1];
   for (const f of m.fx) spawnFx(f);
   for (const n of m.n) showNote(n);
@@ -1311,6 +1312,13 @@ function setupMenus() {
   $('bBase').onclick = () => centerOnBase();
   $('bDesel').onclick = () => { S.sel.clear(); S.amove = false; S.nukeMode = false; };
   $('bNuke').onclick = () => { Snd.unlock(); armNuke(); };
+  $('bAutoRep').onclick = () => {
+    const on = myT().autoRep === false;
+    issue({ t: 'autorep', on });
+    if (S.mode === 'client') myT().autoRep = on;
+    toast(on ? 'Auto-repair ON — damaged buildings repair themselves (costs credits)' : 'Auto-repair OFF', on ? 'good' : '');
+    Snd.play('click');
+  };
   $('bPlaceCancel').onclick = () => cancelPlacing();
   $('bPlaceOk').onclick = () => tryPlace();
   if (!IS_TOUCH) { $('bBox').classList.add('hidden'); $('bPlaceOk').classList.add('hidden'); }

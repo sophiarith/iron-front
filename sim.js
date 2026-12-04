@@ -61,6 +61,8 @@ const WILDLIFE = {
   autumn: [['boar', 2, 4, false, 'a herd of wild boar is charging!'], ['bear', 1, 2, false, 'a wild bear is on the prowl!']],
 };
 const ANIMAL = 2;
+// where damaged units get patched up (by unit type first, then category)
+const REPAIR_AT = { harvester: ['refinery', 'factory', 'hq'], inf: ['barracks', 'hq'], veh: ['factory', 'hq'], air: ['airfield'], sea: ['navalyard'] };
 const RANKS = ['Recruit', 'Veteran', 'Elite', 'Heroic'];
 const QUEUE_FROM = { inf: 'barracks', veh: 'factory', air: 'airfield', sea: 'navalyard' };
 
@@ -308,7 +310,7 @@ function newTeam(id) {
     id, credits: 0, powerProd: 0, powerUse: 0, has: {}, bprod: null, rr: 0,
     queues: { inf: { items: [], prog: 0 }, veh: { items: [], prog: 0 }, air: { items: [], prog: 0 }, sea: { items: [], prog: 0 } },
     silo: 0,
-    incomeMult: 1, buildMult: 1, alertT: -99,
+    incomeMult: 1, buildMult: 1, alertT: -99, autoRep: true,
     stats: { built: 0, lost: 0, killed: 0, harvested: 0 },
   };
 }
@@ -732,6 +734,9 @@ class World {
         q.items.splice(i, 1); T.credits += d.cost;
         break;
       }
+      case 'autorep':
+        T.autoRep = !!c.on;
+        break;
       case 'repair': {
         const b = this.byId.get(c.id);
         if (!b || b.dead || b.kind !== 'b' || b.team !== team) return;
@@ -1189,18 +1194,31 @@ class World {
   }
 
   // Idle, damaged units next to their own production building get patched up for a small fee.
+  // Auto-repair: idle damaged units near a repair point heal (for credits); buildings repair themselves
+  // when the team's auto-repair is on and they have not been hit for a few seconds.
   serviceUnits(dt) {
     for (const u of this.ents) {
-      if (u.dead || u.kind !== 'u' || u.team === ANIMAL || u.hp >= u.maxHp || u.path || u.target) continue;
+      if (u.dead || u.kind !== 'u' || u.team === ANIMAL || u.hp >= u.maxHp || u.target) continue;
+      if (u.path && u.hs !== 'unload') continue;
       if (this.time - u.lastHit < 4) continue;
-      const d = UNITS[u.type], from = d.cat === 'veh' ? 'factory' : d.from;
-      const b = this.nearestOwn(u, from);
-      if (!b || this.distTo(u, b) > 3.5 * TILE) continue;
+      const d = UNITS[u.type];
+      const points = REPAIR_AT[u.type] || REPAIR_AT[d.cat] || [];
+      let b = null, bd = 6 * TILE;
+      for (const e of this.ents) {
+        if (e.dead || e.kind !== 'b' || e.team !== u.team || !points.includes(e.type)) continue;
+        const dd = this.distTo(u, e); if (dd <= bd) { bd = dd; b = e; }
+      }
+      if (!b) continue;
       const T = this.teams[u.team];
       const heal = Math.min(u.maxHp - u.hp, u.maxHp / 15 * dt), cost = heal / u.maxHp * d.cost * 0.35;
       if (T.credits < cost) continue;
       T.credits -= cost; u.hp += heal;
       if (Math.random() < 0.5) this.fxOut.push({ k: 'fix', x: u.x | 0, y: u.y | 0 });
+    }
+    for (const b of this.ents) {
+      if (b.dead || b.kind !== 'b' || b.rep || b.hp >= b.maxHp || b.team === ANIMAL) continue;
+      const T = this.teams[b.team];
+      if (T && T.autoRep && this.time - b.lastHit > 5 && T.credits > 50) b.rep = true;
     }
   }
 
@@ -1334,7 +1352,7 @@ class AI {
     this.w = world; this.team = team; this.level = AI_LEVELS[level] ? level : 'normal';
     this.D = AI_LEVELS[this.level];
     const T = world.teams[team];
-    T.incomeMult = this.D.inc; T.buildMult = this.D.build;
+    T.incomeMult = this.D.inc; T.buildMult = this.D.build; T.autoRep = !!this.D.repair;
     if (world.time < 1) T.credits = Math.min(T.credits, this.D.credits);
     this.t = Math.random(); this.wave = this.D.wave; this.attackers = new Set(); this.placeFail = 0;
     this.order = ['power', 'refinery', 'barracks', 'power', 'factory', 'radar', 'pillbox', 'power', 'turret', 'refinery', 'power', 'sam', 'airfield',

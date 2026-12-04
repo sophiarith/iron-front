@@ -212,7 +212,7 @@ body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -w
       <li>Build a <b>Power Plant</b>, then an <b>Ore Refinery</b> (it comes with a free Harvester).</li>
       <li>Harvesters collect gold ore and turn it into credits automatically.</li>
       <li>Keep power ≥ usage, or production and defenses slow down.</li>
-      <li><b>🔧 Repair</b>: select a damaged building and tap Repair (<kbd>R</kbd>) — it costs credits while it heals. Damaged units resting next to their factory, barracks, naval yard or airfield are fixed automatically.</li>
+      <li><b>🔧 Repair</b>: with <b>🔧 Auto</b> on (default) damaged buildings repair themselves a few seconds after the attack stops; you can also select one and tap Repair (<kbd>R</kbd>). Repairs cost credits. Damaged units that stop within 6 tiles of a repair point heal automatically: infantry at the Barracks or HQ, vehicles at the War Factory or HQ, harvesters also at the Refinery, aircraft at the Airfield, ships at the Naval Yard.</li>
     </ul>
     <h3>Building</h3>
     <ul>
@@ -306,6 +306,7 @@ body.demo .card { background: rgba(16,21,28,.86); backdrop-filter: blur(6px); -w
       <button class="cb" id="bArmy"><i>★</i>Army</button>
       <button class="cb" id="bBase"><i>⌂</i>Base</button>
       <button class="cb" id="bDesel"><i>✕</i>Clear</button>
+      <button class="cb on" id="bAutoRep" title="Auto-repair buildings"><i>🔧</i>Auto</button>
       <button class="cb hidden" id="bNuke"><i>☢</i><span id="nukeLbl">0%</span></button>
     </div>
     <div id="placebar" class="hidden">
