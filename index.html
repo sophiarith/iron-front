@@ -215,6 +215,8 @@ h2{margin:0 0 10px;font-size:22px}
       <li>Drag to scroll, pinch to zoom. Turn on <b>Box</b> to drag-select a group.</li>
       <li><b>A-Move</b> = attack-move (fight anything on the way) · <b>Army</b> selects all combat units.</li>
     </ul>
+    <h3>Credits</h3>
+    <div class="dim" style="font-size:11px;line-height:1.45">3D models from poly.pizza:<br>Tank, Truck, Light Tank, Helicopter, Military Boat, Gatelng Gun Turret, Gun Cannon Turret, Missile Turret — Zsky (CC-BY 3.0)<br>Tank, Soldier — KolosStudios (CC-BY 3.0)<br>Humvee — madtrollstudio (CC-BY 3.0)<br>Jet — jeremy (CC-BY 3.0)<br>Simple Battleship — Thomas de Rivaz (CC-BY 3.0)<br>Ground textures: Poly Haven (CC0). Three.js (MIT).</div>
     <h3>Mouse & keyboard</h3>
     <ul>
       <li>Left-click to select / drag a box · left- or right-click to move & attack.</li>
@@ -298,7 +300,9 @@ h2{margin:0 0 10px;font-size:22px}
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script type="importmap">{"imports":{"three":"./vendor/three-shim.js"}}</script>
 <script src="vendor/three.min.js"></script>
+<script type="module" src="vendor/gltf-boot.js"></script>
 <script src="sim.js"></script>
 <script src="render3d.js"></script>
 <script src="game.js"></script>

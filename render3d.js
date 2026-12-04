@@ -128,6 +128,7 @@ function makeMaterials() {
   MAT.std = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.25 }));
   MAT.glow = fogify(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   MAT.wreck = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x2b2826, roughness: 1, metalness: 0.1 }));
+  MAT.wreckFlat = fogify(new THREE.MeshStandardMaterial({ color: 0x2b2826, roughness: 1, metalness: 0.1 }));
   MAT.ghost = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: 0.55 });
   MAT.ore = fogify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.45, emissive: 0x4a2c00, emissiveIntensity: 0.6, flatShading: true }));
   MAT.boulder = fogify(new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.95, metalness: 0, flatShading: true }));
@@ -509,7 +510,133 @@ function mBuilding(type, team) {
   }
   return r;
 }
+/* ------------------------------------------------------------ real 3D models (glTF, see models/credits.json) */
+// len = longest horizontal size in world units, yaw turns the file's "forward" to +X, sink lowers ships into the water
+const MODEL_DEF = {
+  tank: { file: 'tank', len: 30, yaw: Math.PI / 2 },
+  heavy: { file: 'heavy', len: 40, yaw: Math.PI },
+  jeep: { file: 'jeep', len: 24, yaw: Math.PI },
+  harvester: { file: 'harvester', len: 32, yaw: Math.PI / 2 },
+  mlauncher: { file: 'mlauncher', len: 28, yaw: Math.PI / 2, rack: true },
+  heli: { file: 'heli', len: 46, yaw: -Math.PI / 2, rotor: 21 },
+  jet: { file: 'jet', len: 40, yaw: -Math.PI / 2 },
+  gunboat: { file: 'gunboat', len: 36, yaw: -Math.PI / 2, sink: 0.35 },
+  destroyer: { file: 'destroyer', len: 56, yaw: Math.PI, sink: 0.3 },
+  rifle: { file: 'soldier2', height: 15.5, yaw: Math.PI / 2, anim: true },
+  rocket: { file: 'soldier2', height: 15.5, yaw: Math.PI / 2, anim: true, tube: true },
+  pillbox: { file: 'pillbox', len: 30, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.36] },
+  turret: { file: 'turret', len: 30, yaw: Math.PI / 2, head: true, recolor: [0.44, 0.47, 0.5] },
+  sam: { file: 'sam', len: 28, yaw: Math.PI / 2, head: true, recolor: [0.42, 0.44, 0.32] },
+};
+const GLTF = {};
+let modelsReady = false;
+const TINT = [new THREE.Color(0.55, 0.72, 1.35), new THREE.Color(1.35, 0.62, 0.5)];
+function loadModels() {
+  const go = () => {
+    const L = new window.GLTFLoader(), files = [...new Set(Object.values(MODEL_DEF).map(d => d.file))];
+    Promise.all(files.map(f => L.loadAsync('models/' + f + '.glb').then(g => { GLTF[f] = g; })))
+      .then(() => {
+        modelsReady = true;
+        for (const r of ents3.values()) scene.remove(r.obj);
+        ents3.clear();
+        for (const k in iconCache) delete iconCache[k];
+        if (H && H.onModels) H.onModels();
+      })
+      .catch(e => { console.warn('3D models unavailable, using built-in shapes', e); });
+  };
+  if (window.GLTFLoader) go(); else window.addEventListener('gltf-ready', go, { once: true });
+}
+const teamMats = new Map();
+function teamMat(orig, team, d) {
+  const key = orig.uuid + ':' + team;
+  let m = teamMats.get(key);
+  if (m) return m;
+  m = orig.clone();
+  if (d.recolor) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.lerp(new THREE.Color(d.recolor[0] * l * 2.2, d.recolor[1] * l * 2.2, d.recolor[2] * l * 2.2), 0.8); }
+  m.color.lerp(m.color.clone().multiply(TINT[team]), d.anim ? 0.6 : 0.55);
+  if (m.metalness !== undefined) { m.metalness = Math.min(m.metalness, 0.35); m.roughness = Math.max(m.roughness, 0.5); }
+  fogify(m);
+  teamMats.set(key, m);
+  return m;
+}
+function realModel(type, team) {
+  const d = MODEL_DEF[type], t = GLTF[d.file], unit = !BUILDINGS[type];
+  const root = new THREE.Group(), piv = new THREE.Group();
+  const o = t.scene.clone(true);
+  o.traverse(m => { if (m.isMesh) { m.material = teamMat(m.material, team, d); m.castShadow = true; m.receiveShadow = true; } });
+  o.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(o), sz = box.getSize(new THREE.Vector3()), ct = box.getCenter(new THREE.Vector3());
+  let k = d.height ? d.height / sz.y : d.len / Math.max(sz.x, sz.z);
+  if (unit) k /= UNIT_VIS;
+  o.position.sub(ct); o.position.y += sz.y / 2;
+  piv.add(o); piv.scale.setScalar(k); piv.rotation.y = d.yaw;
+  piv.position.y = -sz.y * k * (d.sink || 0);
+  root.add(piv);
+  const r = { obj: root, real: true, piv, h: sz.y * k };
+  if (unit && !d.anim) {
+    // small team-coloured marker light so friend and foe are easy to tell apart
+    const mk = mesh(G('mark' + team, () => new MB().sph(1.5, team ? 0xff3a28 : 0x3a8cff, 0, 0, 0, 1, 1, 1, 8)), MAT.glow, false);
+    mk.position.set(0, r.h + (d.sink ? -sz.y * k * d.sink : 0) + 2.2, 0);
+    root.add(mk); r.mark = mk;
+  }
+  if (d.head) {
+    // gather the turret's moving parts into one group that turns around the centre
+    root.updateMatrixWorld(true);
+    const head = new THREE.Group(); piv.add(head); head.updateMatrixWorld(true);
+    const parts = [];
+    o.traverse(n => { if (n !== o && n.name && !/base|root/i.test(n.name) && n.parent && (n.parent === o || /root/i.test(n.parent.name || ''))) parts.push(n); });
+    for (const n of parts) head.attach(n);
+    r.head = head;
+  }
+  if (d.anim) {
+    r.mixer = new THREE.AnimationMixer(o);
+    const clip = n => t.animations.find(a => a.name.indexOf(n) >= 0);
+    r.acts = { run: r.mixer.clipAction(clip('Run')), aim: r.mixer.clipAction(clip('@Aim') || clip('Aim')), shoot: r.mixer.clipAction(clip('@Shoot') || clip('Shoot')) };
+    r.cur = r.acts.aim; r.cur.play();
+    r.mixer.update(Math.random());
+    r.legs = null; r.inf = true;
+  }
+  if (d.tube) {
+    const tube = mesh(G('rtube', () => new MB().cylX(0.9, 10, C.olive, -4, 0, 0).cylX(1.15, 1, C.dark, 5.6, 0, 0)));
+    tube.position.set(0, 10.2 / UNIT_VIS, 1.6); root.add(tube);
+  }
+  if (d.rack) {
+    const turret = grp(-3 / UNIT_VIS, r.h - 0.6, 0), rack = grp(0, 2, 0);
+    turret.add(mesh(G('mlt', () => new MB().cyl(3, 3.6, 2.2, C.dark, 0, 0, 0, 10))));
+    rack.add(mesh(G('mlr' + team, () => {
+      const b = new MB().box(15, 5.6, 9, C.olive, 1, -1, 0).box(15.2, 1, 9.2, TEAM[team], 1, 3.4, 0);
+      for (const y of [0.2, 2.6]) for (const z of [-2.8, 0, 2.8]) b.add(new THREE.ConeGeometry(1.05, 2.6, 8), 0xe8e8e0, 9.6, y, z, 0, 0, -Math.PI / 2);
+      return b;
+    })));
+    rack.rotation.z = 0.42; turret.add(rack); turret.scale.setScalar(0.8); root.add(turret);
+    r.turret = turret;
+  }
+  if (d.rotor) {
+    // motion-blurred main rotor + tail rotor
+    if (!rotorMat) {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 63);
+      gr.addColorStop(0, 'rgba(40,40,40,.55)'); gr.addColorStop(0.8, 'rgba(40,40,40,.22)'); gr.addColorStop(0.97, 'rgba(30,30,30,.35)'); gr.addColorStop(1, 'rgba(30,30,30,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      g.strokeStyle = 'rgba(20,20,20,.5)'; g.lineWidth = 5;
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.3; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(a) * 62, 64 + Math.sin(a) * 62); g.stroke(); }
+      rotorMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    }
+    const rotor = grp(0, r.h * 0.92, 0);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(d.rotor / UNIT_VIS, 32).rotateX(-Math.PI / 2), rotorMat);
+    rotor.add(disc); root.add(rotor);
+    r.rotor = rotor; r.tail = grp();
+  }
+  if (type === 'jet') { root.rotation.order = 'YXZ'; r.jet = true; }
+  if (type === 'heli') root.rotation.order = 'YXZ';
+  if (type === 'gunboat' || type === 'destroyer') r.ship = true;
+  if (type === 'harvester') r.harv = true;
+  return r;
+}
+let rotorMat = null;
+
 function makeModel(type, team) {
+  if (modelsReady && MODEL_DEF[type]) { try { return realModel(type, team); } catch (e) { console.warn('model failed', type, e); } }
   switch (type) {
     case 'rifle': case 'rocket': return mInfantry(type, team);
     case 'jeep': return mJeep(team);
@@ -947,6 +1074,7 @@ function init(canvas, hooks) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), sk); m.position.set(x, 60, z); scene.add(m);
   }
   setQuality(QUAL);
+  loadModels();
 }
 
 function setWorld(w) {
@@ -1562,7 +1690,7 @@ function syncEnts(dt, t) {
   }
 }
 function toWreck(r) {
-  r.obj.traverse(m => { if (m.isMesh) { if (m === r.sel || m.material === MAT.glow) m.visible = false; else m.material = MAT.wreck; } });
+  r.obj.traverse(m => { if (m.isMesh) { if (m === r.sel || m.material === MAT.glow || m.material === rotorMat) m.visible = false; else m.material = m.geometry.attributes.color ? MAT.wreck : MAT.wreckFlat; } });
   if (r.turret) { r.turret.rotation.y += rnd(-0.6, 0.6); r.turret.rotation.z = rnd(-0.15, 0.15); }
   if (!r.jet && !r.rotor) r.obj.rotation.z = rnd(-0.05, 0.05);
   const mode = r.jet || r.rotor ? 'fall' : r.ship ? 'sink' : 'ground';
@@ -1585,7 +1713,13 @@ function updUnit(r, e, dt) {
     }
   }
   r.la = e.a;
-  o.rotation.y = -e.a;
+  o.rotation.y = -(r.real && !r.turret && !r.inf && e.ta !== undefined ? e.ta : e.a);
+  if (r.real && r.piv) r.piv.position.x = -r.recoil * 1.5;
+  if (r.mixer) {
+    const want = sp > 3 ? r.acts.run : r.recoil > 0.35 ? r.acts.shoot : r.acts.aim;
+    if (want && want !== r.cur) { r.cur.fadeOut(0.18); want.reset().fadeIn(0.18).play(); r.cur = want; }
+    if (nearView(e.x, e.y)) r.mixer.update(dt);
+  }
   r.lx = e.x; r.ly = e.y;
   if (r.rotor) {
     r.rotor.rotation.y += dt * 28; r.tail.rotation.z += dt * 40;
@@ -1628,7 +1762,7 @@ function updUnit(r, e, dt) {
       FIRE.add(fx, h + 3, fz, rnd(-30, 30), rnd(30, 60), rnd(-30, 30), 0.4, 1.8, 0, COL.gold, COL.gold, 0.9, 0.5, 200);
     }
   }
-  if (r.kind === 'u' && !r.legs && !r.ship && !r.jet && !r.rotor && sp > 2) {
+  if (r.kind === 'u' && !r.legs && !r.inf && !r.ship && !r.jet && !r.rotor && sp > 2) {
     r.tr = (r.tr || 0) + sp * dt;
     if (r.tr > 6) { r.tr = 0; addTrack(e.x - Math.cos(e.a) * e.r * 0.5, e.y - Math.sin(e.a) * e.r * 0.5, e.a, e.r * 1.55); }
   }
@@ -1637,7 +1771,7 @@ function updUnit(r, e, dt) {
     SMOKE.add(e.x + Math.cos(a) * 6, gy + 1.5, e.y + Math.sin(a) * 6, Math.cos(a) * rnd(40, 70), rnd(2, 8), Math.sin(a) * rnd(40, 70), rnd(0.7, 1.2), rnd(7, 11), 16,
       wet ? COL.white : COL.dust0, wet ? COL.white : COL.dust1, wet ? 0.35 : 0.22, 1.5);
   }
-  if (r.kind === 'u' && !r.legs && !r.ship && !r.jet && !r.rotor && sp > 20 && Math.random() < dt * 10 && nearView(e.x, e.y)) {
+  if (r.kind === 'u' && !r.legs && !r.inf && !r.ship && !r.jet && !r.rotor && sp > 20 && Math.random() < dt * 10 && nearView(e.x, e.y)) {
     SMOKE.add(e.x - Math.cos(e.a) * 12 + rnd(-4, 4), h + 2, e.y - Math.sin(e.a) * 12 + rnd(-4, 4), rnd(-4, 4), rnd(3, 8), rnd(-4, 4), rnd(0.7, 1.2), rnd(5, 8), 12, COL.dust0, COL.dust1, 0.3, 1.5);
   }
 }

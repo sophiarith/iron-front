@@ -37,3 +37,23 @@ After changing files on a live site, bump `CACHE` in `sw.js` so installed copies
 ## Credits
 
 Ground textures in `tex/` are from [Poly Haven](https://polyhaven.com) and are CC0 (public domain).
+
+3D unit models in `models/` come from [Poly Pizza](https://poly.pizza). CC-BY 3.0 models require crediting their authors:
+
+| File | Model | Author | Licence | Source |
+|---|---|---|---|---|
+| `tank.glb` | Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/7GG1xDtc8l |
+| `heavy.glb` | Tank | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/egcLMSGiuA |
+| `jeep.glb` | Humvee | madtrollstudio | CC-BY 3.0 | https://poly.pizza/m/Ebryot9iKM |
+| `harvester.glb` | Truck | Zsky | CC-BY 3.0 | https://poly.pizza/m/EWp0hGvZPV |
+| `mlauncher.glb` | Light Tank | Zsky | CC-BY 3.0 | https://poly.pizza/m/S1jUTRmAjD |
+| `heli.glb` | Helicopter | Zsky | CC-BY 3.0 | https://poly.pizza/m/hG2Qr0A3zR |
+| `jet.glb` | Jet | jeremy | CC-BY 3.0 | https://poly.pizza/m/6fyLMORhgGK |
+| `gunboat.glb` | Military Boat | Zsky | CC-BY 3.0 | https://poly.pizza/m/wouBxOe3CD |
+| `destroyer.glb` | Simple Battleship | Thomas de Rivaz | CC-BY 3.0 | https://poly.pizza/m/aYAmfkUYZjg |
+| `soldier2.glb` | Soldier | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/p0wFrzSVLS |
+| `pillbox.glb` | Gatelng Gun Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/T8ofhRSenf |
+| `turret.glb` | Gun Cannon Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/rxgAVyYKh6 |
+| `sam.glb` | Missile Turret | Zsky | CC-BY 3.0 | https://poly.pizza/m/RqnAj5N9fL |
+
+Buildings, effects and anything else are made in code.

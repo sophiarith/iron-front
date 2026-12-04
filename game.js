@@ -1017,7 +1017,7 @@ function init() {
   try {
     const q = (() => { try { return localStorage.getItem('if-gfx'); } catch (e) { return null; } })();
     if (q) R3D.setQuality(q);
-    R3D.init($('view3d'), { S, visibleEnt, ghost: ghostInfo });
+    R3D.init($('view3d'), { S, visibleEnt, ghost: ghostInfo, onModels: () => { if (S.running) buildSidebar(); } });
   }
   catch (err) {
     $('bPlay').disabled = $('bHost').disabled = $('bJoin').disabled = true;
