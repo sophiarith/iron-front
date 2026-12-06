@@ -818,7 +818,10 @@ function updateSidebar() {
   S.lastCr = real;
   const low = T.powerUse > T.powerProd;
   $('powerTxt').textContent = `⚡ ${T.powerProd}/${T.powerUse}`;
-  $('power').querySelector('.pbar i').style.width = (T.powerProd ? Math.min(100, T.powerUse / T.powerProd * 100) : 100) + '%';
+  // power meter = spare capacity: full green with plenty, shrinks/yellows near the limit, red when overloaded
+  { const spare = T.powerProd ? 1 - T.powerUse / T.powerProd : 0, bar = $('power').querySelector('.pbar i');
+    bar.style.width = (low ? 100 : Math.max(4, Math.min(100, spare * 100))) + '%';
+    $('power').classList.toggle('warn', !low && spare < 0.2); }
   $('power').classList.toggle('bad', low);
   for (const type in btns) {
     const b = btns[type], lock = lockReason(type);

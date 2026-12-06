@@ -588,6 +588,7 @@ function teamMat(orig, team, d) {
   if (d.recolor) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.lerp(new THREE.Color(d.recolor[0] * l * 2.2, d.recolor[1] * l * 2.2, d.recolor[2] * l * 2.2), 0.8); }
   if (d.paint) { const l = Math.max(0.35, Math.min(1, (m.color.r + m.color.g + m.color.b) / 1.2 + 0.45)); m.color.setRGB(d.paint[0] * l, d.paint[1] * l, d.paint[2] * l); m.map = null; m.vertexColors = false; }
   if (d.bright) { m.color.r = Math.max(m.color.r, 0.12) * d.bright[0]; m.color.g = Math.max(m.color.g, 0.12) * d.bright[1]; m.color.b = Math.max(m.color.b, 0.12) * d.bright[2]; }
+  if (d.bld) m.side = THREE.DoubleSide; // some Poly models have one-sided walls
   if (TINT[team]) m.color.lerp(m.color.clone().multiply(TINT[team]), d.bld ? 0.18 : d.anim ? 0.6 : 0.55);
   if (m.metalness !== undefined) { m.metalness = Math.min(m.metalness, 0.35); m.roughness = Math.max(m.roughness, 0.5); }
   fogify(m);
